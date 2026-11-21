@@ -1,0 +1,147 @@
+# How dosh fits together
+
+Four processes, one file, and a rule about who may write it.
+
+```
+                  org.freedesktop.Notifications          io.dosh.Shell
+   applications ──────────────────────────────► dosh notifyd ──────────┐
+   notify-send                                            │            │
+                                                          │ writes     │ mutate
+                                          ┌───────────────▼────────┐   │
+                                          │  notifications.json    │◄──┤
+                                          │  (~/.local/state/dosh) │   │
+                                          └───────────────┬────────┘   │
+                                    monitor + 3s poll     │            │
+                        ┌─────────────────────────────────┴───┐        │
+                        ▼                                     ▼        │
+                  dosh notify watch                      dosh notify toggle
+                  (waybar custom module)                 (the centre) ─┘
+```
+
+## The store is the source of truth
+
+`dosh/store.py` owns `~/.local/state/dosh/notifications.json`. Everything else —
+the daemon, the CLI, the centre — is a client of that file, and every mutation
+takes an exclusive `flock` on `notifications.json.lock` first, re-reads the file,
+applies one change, and writes it back atomically (`write temp` → `fsync` →
+`rename`). Two consequences worth stating:
+
+* `dosh notify pin 3` is safe while the daemon is running, and the daemon's
+  in-memory view is only ever a cache: it re-reads before every change, so a CLI
+  edit cannot be clobbered.
+* Nothing has to be running for dosh to be correct. With no daemon, reads hide
+  notes whose time is up (reads must not write); with a daemon, the same notes
+  are reaped for real and clients get `NotificationClosed`.
+
+The store is stdlib-only, which is why it has the most tests: 34 of them, with no
+D-Bus, no display and no bus.
+
+## Why there are two D-Bus interfaces
+
+* `org.freedesktop.Notifications` on `/org/freedesktop/Notifications` is the
+  public spec. dosh implements `Notify` (with `replaces_id`, urgency,
+  `transient`/`resident` hints, and expiry), `CloseNotification`,
+  `GetCapabilities`, `GetServerInformation`, and emits `NotificationClosed` and
+  `ActionInvoked`.
+* `io.dosh.Shell` on `/io/dosh/Shell` is private to dosh: `Count`, `Dismiss`,
+  `SetPinned`, `InvokeAction`, `Clear`, `Ping`. It exists because the centre and
+  the CLI must mutate *through the daemon* when it is running — only the daemon
+  may emit the spec's signals, and only it can decide that a tap on a
+  notification body means "invoke the default action, then close it".
+
+`ipc.authority(store)` returns the daemon's proxy when the bus name is owned and
+the store object otherwise, so callers never branch on it.
+
+The daemon asks for `ALLOW_REPLACEMENT` always, plus either `REPLACE` (with
+`--replace`) or `DO_NOT_QUEUE`. That is what makes `systemctl --user restart
+dosh-notifyd` and `dosh notifyd --replace` work, and it is why the error message
+can name the process in the way:
+
+```
+dosh: org.freedesktop.Notifications is already owned by mako (pid 4135);
+      use `dosh notifyd --replace` to take over
+```
+
+Displacement is a two-way street in D-Bus: a `--replace` daemon can only take the
+name from an owner that also asked for `ALLOW_REPLACEMENT`. dosh always does;
+mako and friends may not, in which case the message says so and you stop them
+first.
+
+## How the pill updates
+
+Waybar's custom modules stream: a script that does *not* exit has each line it
+prints become the module's data. So `dosh notify watch` prints one JSON line
+immediately and another whenever the store changes, and the badge is never
+polled.
+
+Two details that are easy to get wrong, and are both load-bearing:
+
+* `exec-on-event` is set to `false` in `data/waybar/config.jsonc`. Its default is
+  `true`, which would re-run the script after every click — and since this script
+  never exits, every tap would leak another watcher.
+* The command is injected as `@DOSH@` and rendered per *argument*
+  (`bar.dosh_command`). Quoting the whole string produced
+  `'/usr/bin/python3 -m dosh' notify watch`, and the shell then looked for a
+  program whose name contains spaces. `tests/test_bar.py` keeps that fixed.
+
+Changes are noticed by a `Gio.FileMonitor` on the *directory* (atomic saves
+rename a temp file in, so a monitor on the file itself would miss them), plus a
+3-second poll as a safety net for filesystems where directory monitoring is not
+available. Both funnel into one debounced callback.
+
+## Layer shell is optional, and measured
+
+Everything that draws goes through `theme.configure_layer`, which returns
+`False` when gtk4-layer-shell is not installed. The centre and the homescreen
+then become ordinary windows, and `data/compositor/*.conf` places them:
+
+| Surface | With layer shell | Without |
+| --- | --- | --- |
+| centre | `Layer.OVERLAY`, anchored top/left/right, `exclusive_zone = -1` | floating 412×700, centred |
+| homescreen | `Layer.TOP`, all edges, `exclusive_zone = -1` | full-screen |
+
+The app ids in those rules (`io.dosh.Homescreen`, `io.dosh.Panel`) were read back
+from the compositor with `hyprctl clients`, not guessed.
+
+The centre and homescreen are `Gtk.Application`s, so `dosh notify toggle` and
+`dosh home` reach the *running* instance over D-Bus and toggle it, rather than
+starting a second copy. Hiding, not destroying, the window keeps reopening
+instant.
+
+## The homescreen refreshes off the main loop
+
+Reading NetworkManager and BlueZ means blocking D-Bus calls.
+`Homescreen._run_async` runs them on a thread and applies the result with
+`GLib.idle_add`, so a stalled bus can never make a tap feel dead. The 5-second
+tick only does work while the window is visible; the homescreen is hidden
+whenever you are in the terminal.
+
+Sizes matter more than they look: the tiles' and cards' labels are all
+ellipsised, because an un-ellipsised label makes the window's *minimum* width the
+sum of its longest words — which is how the first version of the homescreen ended
+up 616px wide on a 412dp screen.
+
+## The palette, and the drift test
+
+`dosh/palette.py` holds every colour. GTK gets them as `@define-color` prepended
+to `data/gtk/dosh.css` at load time, so the stylesheet is readable and has no
+literals at all. Waybar parses its stylesheet with a bare `GtkCssProvider` and
+cannot use variables, so `data/waybar/style.css` holds literals — and
+`tests/test_palette.py` fails if any of them is not a palette value, comments
+included (the colour table at the top of that file is a copy of the palette and
+has to stay honest).
+
+## Adding toasts
+
+The shape is already there, which is why it was left out rather than half-done: a
+toast window built like the centre's (`theme.configure_layer` with
+`anchors=("top",)`, `exclusive_zone=-1`, `keyboard_mode="none"`), shown by the
+daemon when a note arrives (unless `hints["transient"]` says not to keep it),
+hidden by a `GLib.timeout_add` armed at `note.expires_at`, and tapping it runs
+`dosh notify toggle`. The daemon already runs a GTK-capable main loop, so nothing
+structural is missing; what is missing is one more window, one more timeout, and
+a test that a toast appears once and dies on schedule. The reason to pause is
+taste: the pill already tells you, and a phone that interrupts a terminal with a
+rectangle is the thing dosh was written to avoid. Make it opt-in
+(`dosh notifyd --toasts`) rather than default.
+

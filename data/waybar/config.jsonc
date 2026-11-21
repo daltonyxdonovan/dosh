@@ -1,0 +1,54 @@
+// dosh: the top bar.
+//
+// @DOSH@ is replaced with an absolute command when the bar starts, so nothing
+// here depends on dosh being on $PATH.  Geometry is for a phone: 44px tall and
+// thumb-sized targets, nothing else.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 44,
+  "spacing": 6,
+  "margin-top": 0,
+  "margin-left": 0,
+  "margin-right": 0,
+  "margin-bottom": 0,
+  "fixed-center": true,
+  "modules-left": ["clock"],
+  "modules-center": [],
+  "modules-right": ["custom/dosh-home", "custom/dosh-notify", "battery"],
+
+  // Left: the time.  Anything more is noise on a phone.
+  "clock": {
+    "format": "{:%H:%M}",
+    "tooltip-format": "{:%A %d %B %Y}",
+    "tooltip": true
+  },
+
+  // Right: home, then the notification pill, then the battery.
+  "custom/dosh-home": {
+    "format": "\uf015",
+    "tooltip": false,
+    "on-click": "@DOSH@ home"
+  },
+
+  // The pill.  `dosh notify watch` never exits, so waybar streams its output:
+  // one JSON line now, and another the instant the store changes.
+  "custom/dosh-notify": {
+    "exec": "@DOSH@ notify watch",
+    "return-type": "json",
+    "tooltip": true,
+    "exec-on-event": false,
+    "on-click": "@DOSH@ notify toggle",
+    "on-click-right": "@DOSH@ notify clear"
+  },
+
+  "battery": {
+    "format": "{icon} {capacity}%",
+    "format-icons": ["\uf244", "\uf243", "\uf242", "\uf241", "\uf240"],
+    "tooltip-format": "{timeTo}",
+    "states": {
+      "warning": 20,
+      "critical": 10
+    }
+  }
+}

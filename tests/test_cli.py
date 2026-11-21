@@ -1,0 +1,271 @@
+"""The CLI, driven in-process with an isolated config and state directory.
+
+Everything here goes through ``dosh.cli.main`` exactly as the ``dosh`` script
+does, so argument wiring is covered too.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+from dosh import cli, paths
+from dosh.store import Store
+
+
+class CliTestCase(unittest.TestCase):
+    """Gives each test its own XDG-ish world."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="dosh-cli-"))
+        self.config = self.root / "config"
+        self.state = self.root / "state"
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.environment = {
+            "DOSH_CONFIG_DIR": str(self.config),
+            "DOSH_STATE_DIR": str(self.state),
+            "DOSH_DATA_DIR": str(paths.source_data_dir()),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "XDG_DATA_HOME": str(self.home / ".local" / "share"),
+            "XDG_STATE_HOME": str(self.home / ".local" / "state"),
+            # Make sure no test accidentally reaches a real notification server.
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent-bus",
+        }
+        self.patcher = mock.patch.dict(os.environ, self.environment)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def dosh(self, *arguments: str) -> int:
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            return cli.main(list(arguments))
+
+    def dosh_output(self, *arguments: str):
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(list(arguments))
+        return code, out.getvalue(), err.getvalue()
+
+    def store(self) -> Store:
+        return Store(paths.store_file())
+
+
+class NotifyCommandTests(CliTestCase):
+    def test_add_then_count(self) -> None:
+        code, out, _err = self.dosh_output("notify", "add", "hello", "there", "--app", "ptyxis")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "1")
+        self.assertEqual(self.store().badge(), 1)
+        self.assertEqual(self.store().all()[0].app, "ptyxis")
+
+    def test_list_shows_a_pinned_marker(self) -> None:
+        self.dosh("notify", "add", "one")
+        self.dosh("notify", "add", "two")
+        self.dosh("notify", "pin", "2")
+        _code, out, _err = self.dosh_output("notify", "list")
+        self.assertIn("*", out)
+        self.assertIn("two", out)
+
+    def test_list_json_is_parseable_and_carries_an_age(self) -> None:
+        self.dosh("notify", "add", "one")
+        _code, out, _err = self.dosh_output("notify", "list", "--json")
+        rows = json.loads(out)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["age"], "now")
+
+    def test_pin_unpin_dismiss_clear(self) -> None:
+        self.dosh("notify", "add", "one")
+        self.dosh("notify", "add", "two")
+        self.assertEqual(self.dosh("notify", "pin", "1"), 0)
+        self.assertEqual(self.dosh("notify", "unpin", "1"), 0)
+        self.assertEqual(self.dosh("notify", "dismiss", "1"), 0)
+        self.assertEqual(self.dosh("notify", "dismiss", "1"), 1)  # already gone
+        self.assertEqual(self.dosh("notify", "clear"), 0)
+        self.assertEqual(self.store().badge(), 0)
+
+    def test_count_with_no_store_yet_is_zero(self) -> None:
+        _code, out, _err = self.dosh_output("notify", "count")
+        self.assertEqual(out.strip(), "0")
+
+    def test_notify_with_no_action_lists(self) -> None:
+        self.dosh("notify", "add", "one")
+        _code, out, _err = self.dosh_output("notify")
+        self.assertIn("one", out)
+
+    def test_urgency_and_timeout_are_honoured(self) -> None:
+        self.dosh("notify", "add", "loud", "--urgency", "2", "--timeout", "0")
+        note = self.store().all()[0]
+        self.assertEqual(note.urgency, 2)
+        self.assertIsNone(note.expires_at)
+
+    def test_the_state_flag_redirects_the_store(self) -> None:
+        elsewhere = self.root / "elsewhere.json"
+        self.dosh("notify", "add", "x", "--state", str(elsewhere))
+        self.assertTrue(elsewhere.exists())
+        self.assertEqual(self.store().badge(), 0)
+
+
+class SwitchCommandTests(CliTestCase):
+    def test_switches_report_a_state_without_crashing(self) -> None:
+        for noun in ("wifi", "bluetooth", "osk"):
+            with self.subTest(noun=noun):
+                _code, out, _err = self.dosh_output(noun, "status")
+                self.assertIn(":", out)
+
+    def test_the_default_action_is_status(self) -> None:
+        _code, out, _err = self.dosh_output("wifi")
+        self.assertIn("wifi", out.lower())
+
+    def test_a_bad_action_is_a_usage_error(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            with redirect_stderr(StringIO()):
+                cli.main(["wifi", "sideways"])
+        self.assertEqual(caught.exception.code, 2)
+
+
+class StatusAndDoctorTests(CliTestCase):
+    def test_status_json_has_the_expected_shape(self) -> None:
+        self.dosh("notify", "add", "one")
+        _code, out, _err = self.dosh_output("status", "--json")
+        payload = json.loads(out)
+        self.assertEqual(payload["notifications"]["count"], 1)
+        self.assertEqual(
+            set(payload["session"]), {"daemon", "notifications_owner", "layer_shell"}
+        )
+        self.assertEqual(payload["paths"]["config"], str(self.config))
+        for key in ("wifi", "bluetooth", "keyboard"):
+            self.assertIn("label", payload[key])
+
+    def test_status_text_mentions_the_store(self) -> None:
+        _code, out, _err = self.dosh_output("status")
+        self.assertIn("store:", out)
+
+    def test_doctor_json_lists_checks(self) -> None:
+        _code, out, _err = self.dosh_output("doctor", "--json")
+        checks = json.loads(out)["checks"]
+        names = {check["name"] for check in checks}
+        self.assertIn("waybar", names)
+        self.assertIn("gtk4 + pygobject", names)
+        self.assertIn("waybar config", names)
+        for check in checks:
+            self.assertIn(check["status"], {"ok", "warn", "fail"})
+
+    def test_doctor_renders_the_waybar_config_cleanly(self) -> None:
+        _code, out, _err = self.dosh_output("doctor")
+        self.assertIn("waybar config", out)
+
+
+class PathsAndVersionTests(CliTestCase):
+    def test_paths_prints_the_overrides(self) -> None:
+        _code, out, _err = self.dosh_output("paths")
+        self.assertIn(str(self.config), out)
+        self.assertIn(str(self.state), out)
+
+    def test_version(self) -> None:
+        _code, out, _err = self.dosh_output("version")
+        self.assertTrue(out.startswith("dosh "))
+
+    def test_no_command_prints_help(self) -> None:
+        code, out, _err = self.dosh_output()
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("notify", out)
+
+
+class InstallTests(CliTestCase):
+    def test_install_copies_the_data_tree(self) -> None:
+        code, _out, _err = self.dosh_output("install")
+        self.assertEqual(code, 0)
+        for relative in (
+            "waybar/config.jsonc",
+            "waybar/style.css",
+            "gtk/dosh.css",
+            "systemd/dosh-notifyd.service",
+            "dbus/org.freedesktop.Notifications.service",
+            "compositor/hyprland.conf",
+        ):
+            with self.subTest(file=relative):
+                self.assertTrue((self.config / relative).is_file())
+
+    def test_installed_units_have_an_absolute_command(self) -> None:
+        self.dosh("install")
+        unit = (self.config / "systemd" / "dosh-notifyd.service").read_text()
+        self.assertNotIn("@DOSH@", unit)
+        exec_line = [line for line in unit.splitlines() if line.startswith("ExecStart=")][0]
+        command = exec_line.split("=", 1)[1].split()[0].strip('"')
+        self.assertTrue(command.startswith("/"), command)
+
+    def test_install_is_idempotent_and_respects_local_edits(self) -> None:
+        self.dosh("install")
+        style = self.config / "gtk" / "dosh.css"
+        style.write_text("/* mine */")
+        _code, out, _err = self.dosh_output("install")
+        self.assertIn("kept yours", out)
+        self.assertEqual(style.read_text(), "/* mine */")
+        self.dosh("install", "--force")
+        self.assertNotEqual(style.read_text(), "/* mine */")
+
+    def test_an_installed_tree_is_enough_for_runtime(self) -> None:
+        self.dosh("install")
+        environment = dict(self.environment)
+        # Empty means unset for dosh's path resolution, so runtime must fall back
+        # to the installed tree rather than the checkout.
+        environment["DOSH_DATA_DIR"] = ""
+        with mock.patch.dict(os.environ, environment):
+            from dosh import bar
+
+            self.assertEqual(paths.data_dir(), self.config)
+            self.assertIsNone(bar.validate_config(bar.config_text()))
+
+    def test_install_from_the_installed_tree_is_refused(self) -> None:
+        self.dosh("install")
+        environment = {
+            "DOSH_DATA_DIR": str(self.config),
+            "DOSH_CONFIG_DIR": str(self.config),
+        }
+        with mock.patch.dict(os.environ, environment):
+            code, _out, err = self.dosh_output("install")
+        self.assertEqual(code, 1)
+        self.assertIn("already the installed tree", err)
+
+
+class SessionTests(CliTestCase):
+    def test_session_with_nothing_to_run_is_an_error(self) -> None:
+        code, _out, err = self.dosh_output(
+            "session", "--no-bar", "--no-homescreen", "--no-daemon"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to run", err)
+
+    def test_plan_covers_all_three_surfaces_by_default(self) -> None:
+        plan = cli.session_children()
+        self.assertEqual([arguments[0] for arguments in plan], ["notifyd", "bar", "home"])
+
+    def test_every_planned_command_is_a_real_subcommand(self) -> None:
+        parser = cli.build_parser()
+        choices = set(parser._subparsers._group_actions[0].choices)  # noqa: SLF001
+        self.assertTrue(choices)
+        for arguments in cli.session_children(replace=True):
+            with self.subTest(command=arguments[0]):
+                self.assertIn(arguments[0], choices)
+
+    def test_replace_is_only_added_for_the_daemon(self) -> None:
+        plan = cli.session_children(replace=True)
+        self.assertEqual(plan[0], ["notifyd", "--replace"])
+        self.assertEqual(plan[1:], [["bar"], ["home"]])
+
+    def test_surfaces_can_be_left_out(self) -> None:
+        self.assertEqual(cli.session_children(bar=False, homescreen=False), [["notifyd"]])
+        self.assertEqual(cli.session_children(daemon=False), [["bar"], ["home"]])
+        self.assertEqual(cli.session_children(daemon=False, bar=False, homescreen=False), [])
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

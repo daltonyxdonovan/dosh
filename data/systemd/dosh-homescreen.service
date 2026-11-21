@@ -1,0 +1,16 @@
+[Unit]
+Description=dosh homescreen
+PartOf=graphical-session.target
+After=graphical-session.target dosh-bar.service
+Wants=dosh-bar.service
+
+[Service]
+Type=simple
+ExecStart=@DOSH@ home
+# The homescreen is shown at startup, so activating the unit shows it.  Run
+# `dosh home` again (or the bar's home pill) to hide it and get at your windows.
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

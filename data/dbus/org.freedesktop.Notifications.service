@@ -1,0 +1,8 @@
+[D-BUS Service]
+# Optional, and off by default: `dosh install --dbus-service` copies this into
+# ~/.local/share/dbus-1/services, which makes dosh the notification server on
+# demand.  Anything else holding org.freedesktop.Notifications (mako, dunst,
+# swaync) must be stopped first, because D-Bus activation does not displace an
+# owner that never offered itself for replacement.
+Name=org.freedesktop.Notifications
+Exec=@DOSH@ notifyd

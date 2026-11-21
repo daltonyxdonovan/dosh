@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run dosh from a checkout: ./dosh status
+#
+# `dosh install` puts the real command somewhere on $PATH; this shim exists so a
+# git clone works before you install anything.  Set $DOSH_PYTHON to pick an
+# interpreter (it needs PyGObject and GTK4).
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+
+exec "${DOSH_PYTHON:-python3}" -m dosh "$@"

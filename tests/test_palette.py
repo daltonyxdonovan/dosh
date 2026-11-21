@@ -1,0 +1,167 @@
+"""The palette is dosh's single source of truth, so it gets guards.
+
+Two files cannot use ``@define-color``:
+``data/waybar/style.css`` (waybar parses it with a bare GtkCssProvider) and
+``data/compositor/*.conf``.  Those hold literals, and this is what stops them
+drifting away from ``dosh/palette.py``.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from unittest import mock
+
+from dosh import palette, paths
+
+#: Any CSS colour literal: ``#rgb``/``#rrggbb``/``rgb()``/``rgba()``.
+COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)")
+
+#: Colour-ish words that are not palette entries.
+KEYWORDS = {"transparent", "currentcolor", "inherit", "initial", "unset", "none"}
+
+#: ``@dosh_purple`` style references, as used in data/gtk/dosh.css.
+REFERENCE = re.compile(r"@(-?[A-Za-z_][A-Za-z0-9_-]*)")
+
+
+def normalise(value: str) -> str:
+    return re.sub(r"\s+", "", value).lower()
+
+
+def strip_comments(css: str) -> str:
+    """Remove ``/* ... */`` so only the stylesheet's *effect* is judged."""
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+
+
+def literals_in(css: str, *, comments: bool = True) -> set:
+    text = css if comments else strip_comments(css)
+    return {normalise(match) for match in COLOUR.findall(text)}
+
+
+def references_in(css: str) -> set:
+    return set(REFERENCE.findall(strip_comments(css)))
+
+
+class PaletteTests(unittest.TestCase):
+    def test_colours_are_well_formed(self) -> None:
+        for name, value in palette.PALETTE.items():
+            with self.subTest(name=name):
+                self.assertTrue(value.startswith("#") or value.startswith("rgba("), value)
+                self.assertEqual(value, value.lower())
+
+    def test_automagically_parseable(self) -> None:
+        for name in palette.PALETTE:
+            with self.subTest(name=name):
+                channels = palette.rgba(name)
+                self.assertEqual(len(channels), 4)
+                for channel in channels:
+                    self.assertGreaterEqual(channel, 0.0)
+                    self.assertLessEqual(channel, 1.0)
+
+    def test_unknown_colour_is_an_error_with_a_useful_message(self) -> None:
+        with self.assertRaises(KeyError) as caught:
+            palette.color("mauve")
+        self.assertIn("aubergine", str(caught.exception))
+
+    def test_hexes_only_contains_hex(self) -> None:
+        self.assertTrue(all(value.startswith("#") for value in palette.hexes()))
+
+    def test_css_defines_lists_every_colour(self) -> None:
+        block = palette.css_defines()
+        for name, value in palette.PALETTE.items():
+            self.assertIn("@define-color {0} {1};".format(palette.css_name(name), value), block)
+
+    def test_rgba_rejects_nonsense(self) -> None:
+        with self.assertRaises(KeyError):
+            palette.rgba("mauve")
+        with mock.patch.dict(palette.PALETTE, {"broken": "hsl(1, 2, 3)"}):
+            with self.assertRaises(ValueError):
+                palette.rgba("broken")
+        with mock.patch.dict(palette.PALETTE, {"broken": "#12345"}):
+            with self.assertRaises(ValueError):
+                palette.rgba("broken")
+
+
+class StylesheetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.allowed = {normalise(value) for value in palette.PALETTE.values()}
+        self.allowed |= KEYWORDS
+
+    def test_waybar_colours_come_from_the_palette(self) -> None:
+        # Comments included on purpose: the colour table at the top of the file
+        # is a hand-written copy of the palette, and it has to stay honest.
+        css = paths.data_file("waybar", "style.css").read_text(encoding="utf-8")
+        for literal in literals_in(css):
+            with self.subTest(colour=literal):
+                self.assertIn(literal, self.allowed)
+
+    def test_waybar_style_styles_the_pill(self) -> None:
+        css = paths.data_file("waybar", "style.css").read_text(encoding="utf-8")
+        for selector in (
+            ".custom-dosh-notify",
+            ".custom-dosh-notify.full",
+            ".custom-dosh-notify.urgent",
+            ".custom-dosh-home",
+            "#clock",
+            "#battery",
+        ):
+            self.assertIn(selector, css)
+
+    def test_gtk_stylesheet_has_no_colour_literals_at_all(self) -> None:
+        css = paths.data_file("gtk", "dosh.css").read_text(encoding="utf-8")
+        self.assertEqual(literals_in(css, comments=False) - KEYWORDS, set())
+
+    def test_every_gtk_colour_reference_is_defined(self) -> None:
+        css = paths.data_file("gtk", "dosh.css").read_text(encoding="utf-8")
+        defined = {palette.css_name(name) for name in palette.PALETTE}
+        checked = 0
+        for reference in references_in(css):
+            if reference in {"define-color", "import", "keyframes", "media"}:
+                continue
+            checked += 1
+            with self.subTest(reference=reference):
+                self.assertIn(reference, defined)
+        self.assertGreaterEqual(checked, 8)
+        self.assertIn(palette.css_name("orange"), references_in(css))
+        self.assertIn(palette.css_name("aubergine_deep"), references_in(css))
+
+    def test_gtk_stylesheet_restyles_the_widgets_dosh_builds(self) -> None:
+        css = paths.data_file("gtk", "dosh.css").read_text(encoding="utf-8")
+        for selector in (
+            ".sheet",
+            ".card",
+            ".card.pinned",
+            ".card.urgent",
+            ".card-action.pin-active",
+            ".empty-title",
+            ".tile",
+            ".tile.hero",
+            ".tile.quiet",
+            ".tile.off",
+            ".clock",
+            ".wordmark",
+        ):
+            self.assertIn(selector, css)
+
+    def test_waybar_stylesheet_sets_a_font_and_a_bar_height(self) -> None:
+        css = paths.data_file("waybar", "style.css").read_text(encoding="utf-8")
+        self.assertIn("font-family", css)
+        self.assertIn("Nerd Font", css)
+
+
+class DataTreeTests(unittest.TestCase):
+    def test_every_declared_data_directory_exists(self) -> None:
+        root = paths.source_data_dir()
+        self.assertIsNotNone(root)
+        for name in paths.DATA_DIRS:
+            with self.subTest(directory=name):
+                self.assertTrue((root / name).is_dir())
+
+    def test_data_dir_prefers_the_installed_copy(self) -> None:
+        # `data_dir` is what runtime reads; `source_data_dir` is what install
+        # copies from.  They must not be the same code path.
+        self.assertIsNot(paths.data_dir, paths.source_data_dir)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

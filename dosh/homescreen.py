@@ -1,0 +1,366 @@
+"""The homescreen: a clock, a terminal, and five switches.
+
+Bare on purpose.  dosh exists to get you into ptyxis and to let you lock the
+phone, raise the keyboard, and kill the radios without a launcher.  Everything
+here is one tap, thumb-sized, and reads its state from the real backend rather
+than from a saved preference.
+
+Backend reads and toggles run on worker threads and apply their result on the
+main loop: a D-Bus call that stalls should never make a tap feel dead.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Callable, List, Optional, Sequence
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+
+from dosh import backends, theme, util, widgets  # noqa: E402
+from dosh.backends import State  # noqa: E402
+from dosh.store import Store  # noqa: E402
+
+APPLICATION_ID = "io.dosh.Homescreen"
+LAYER_NAMESPACE = "dosh-homescreen"
+
+#: How often the clock and the switch states are re-read while visible.
+TICK_SECONDS = 5
+
+CLOCK_FORMAT = "%H:%M"
+DATE_FORMAT = "%A %-d %B"
+
+
+class Tile(Gtk.Button):
+    """A thumb-sized button with an icon, a title, and a state line."""
+
+    def __init__(
+        self,
+        icons: Sequence[str],
+        title: str,
+        *,
+        subtitle: str = "",
+        hero: bool = False,
+        css_classes: Sequence[str] = (),
+        on_click: Optional[Callable[[Gtk.Button], None]] = None,
+    ) -> None:
+        super().__init__()
+        self.set_has_frame(False)
+        self.add_css_class("tile")
+        if hero:
+            self.add_css_class("hero")
+        for name in css_classes:
+            self.add_css_class(name)
+
+        layout = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        layout.set_valign(Gtk.Align.CENTER)
+        layout.append(theme.image(*icons, size=34 if hero else 24, css_class="tile-icon"))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.set_valign(Gtk.Align.CENTER)
+        # Ellipsised labels keep the tile's *minimum* width small, which is what
+        # lets the whole screen fit a 412dp phone instead of overflowing it.
+        text.set_hexpand(True)
+        self._title = widgets.label(title, "tile-title")
+        self._title.set_ellipsize(Pango.EllipsizeMode.END)
+        text.append(self._title)
+        self._subtitle = widgets.label(subtitle, "tile-subtitle")
+        self._subtitle.set_ellipsize(Pango.EllipsizeMode.END)
+        text.append(self._subtitle)
+        layout.append(text)
+        self.set_child(layout)
+
+        if on_click is not None:
+            self.connect("clicked", on_click)
+
+    def set_subtitle(self, text: str) -> None:
+        self._subtitle.set_label(text)
+
+    def set_off(self, off: bool) -> None:
+        """Dim the tile: used for radios that are off and for lock."""
+        if off:
+            self.add_css_class("off")
+        else:
+            self.remove_css_class("off")
+
+    def apply_state(self, state: State) -> None:
+        """Show what a backend actually reports."""
+        detail = state.detail if not state.known else ""
+        subtitle = state.label
+        if detail:
+            subtitle = "{0} \u00b7 {1}".format(state.label, detail)
+        self.set_subtitle(subtitle)
+        self.set_off(state.present and state.enabled is False)
+
+
+class Homescreen(Gtk.Application):
+    """The homescreen, as a GApplication so ``dosh home`` toggles it."""
+
+    def __init__(self, store: Optional[Store] = None) -> None:
+        super().__init__(application_id=APPLICATION_ID)
+        self.store = store if store is not None else Store()
+        self.window: Optional[Gtk.Window] = None
+        self.clock_label: Optional[Gtk.Label] = None
+        self.date_label: Optional[Gtk.Label] = None
+        self.tiles: dict = {}
+        self._tick_source = 0
+        self._busy = False
+
+    # -- application lifecycle -------------------------------------------
+
+    def do_startup(self) -> None:
+        Gtk.Application.do_startup(self)
+        theme.install_css()
+
+    def do_activate(self) -> None:
+        """Show the homescreen (toggling it off again if it is already up)."""
+        window = self._build()
+        if window.get_visible():
+            window.set_visible(False)
+            return
+        self._update_clock()
+        window.set_visible(True)
+        window.present()
+        self._refresh()
+
+    # -- building --------------------------------------------------------
+
+    def _build(self) -> Gtk.Window:
+        if self.window is not None:
+            return self.window
+        window = theme.make_window(
+            self,
+            css_class="homescreen-window",
+            title="dosh",
+            size=(theme.PHONE_WIDTH, theme.PHONE_HEIGHT),
+        )
+        # Layer TOP with no exclusive zone: it floats over the desktop when
+        # shown, and does not reserve space from anybody when hidden.
+        theme.configure_layer(
+            window,
+            namespace=LAYER_NAMESPACE,
+            layer="top",
+            anchors=("top", "bottom", "left", "right"),
+            exclusive_zone=-1,
+            keyboard_mode="none",
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.add_css_class("homescreen")
+        root.append(self._clock_block())
+        root.append(self._tile_grid())
+        root.append(self._footer())
+        window.set_child(root)
+
+        if not self._tick_source:
+            self._tick_source = GLib.timeout_add_seconds(TICK_SECONDS, self._on_tick)
+        self.window = window
+        return window
+
+    def _clock_block(self) -> Gtk.Box:
+        block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        block.add_css_class("clock-block")
+        self.clock_label = widgets.label("", "clock")
+        self.date_label = widgets.label("", "date")
+        block.append(self.clock_label)
+        block.append(self.date_label)
+        return block
+
+    def _tile_grid(self) -> Gtk.Grid:
+        grid = Gtk.Grid()
+        grid.add_css_class("tiles")
+        grid.set_row_spacing(10)
+        grid.set_column_spacing(10)
+        grid.set_column_homogeneous(True)
+        grid.set_valign(Gtk.Align.CENTER)
+        grid.set_vexpand(True)
+
+        terminal = Tile(
+            ("terminal",),
+            "Terminal",
+            subtitle="ptyxis",
+            hero=True,
+            css_classes=("terminal",),
+            on_click=self._on_terminal,
+        )
+        self.tiles["terminal"] = terminal
+        grid.attach(terminal, 0, 0, 2, 1)
+
+        notifications = Tile(
+            ("bell",),
+            "Notifications",
+            subtitle="",
+            on_click=self._on_notifications,
+        )
+        keyboard = Tile(("keyboard",), "Keyboard", subtitle="", on_click=self._on_keyboard)
+        wifi = Tile(("wifi", "wifi_off"), "Wi-Fi", subtitle="", on_click=self._on_wifi)
+        bluetooth = Tile(
+            ("bluetooth", "bluetooth_off"), "Bluetooth", subtitle="", on_click=self._on_bluetooth
+        )
+        lock = Tile(
+            ("lock",),
+            "Lock",
+            subtitle="loginctl lock-session",
+            css_classes=("quiet",),
+            on_click=self._on_lock,
+        )
+        self.tiles.update(
+            {
+                "notifications": notifications,
+                "keyboard": keyboard,
+                "wifi": wifi,
+                "bluetooth": bluetooth,
+                "lock": lock,
+            }
+        )
+        grid.attach(notifications, 0, 1, 1, 1)
+        grid.attach(keyboard, 1, 1, 1, 1)
+        grid.attach(wifi, 0, 2, 1, 1)
+        grid.attach(bluetooth, 1, 2, 1, 1)
+        grid.attach(lock, 0, 3, 2, 1)
+        return grid
+
+    def _footer(self) -> Gtk.Box:
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        footer.add_css_class("footer")
+        footer.append(widgets.label("dosh", "wordmark"))
+        return footer
+
+    # -- actions ---------------------------------------------------------
+
+    def _on_terminal(self, _button: Gtk.Button) -> None:
+        """Launch ptyxis and get out of its way."""
+        state = backends.launch_terminal()
+        if not state.present:
+            self.tiles["terminal"].set_subtitle(state.detail)
+            util.warn(state.detail)
+            return
+        self._hide()
+
+    def _on_notifications(self, _button: Gtk.Button) -> None:
+        """Ask the running panel to toggle itself (a sheet over this screen)."""
+        util.spawn_dosh("notify", "toggle")
+
+    def _on_keyboard(self, _button: Gtk.Button) -> None:
+        tile = self.tiles["keyboard"]
+        tile.set_subtitle("\u2026")
+        self._run_async(backends.Osk.toggle, lambda result: self._apply("keyboard", result))
+
+    def _on_wifi(self, _button: Gtk.Button) -> None:
+        tile = self.tiles["wifi"]
+        tile.set_subtitle("\u2026")
+        self._run_async(backends.Wifi.toggle, lambda result: self._apply("wifi", result))
+
+    def _on_bluetooth(self, _button: Gtk.Button) -> None:
+        tile = self.tiles["bluetooth"]
+        tile.set_subtitle("\u2026")
+        self._run_async(backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result))
+
+    def _on_lock(self, _button: Gtk.Button) -> None:
+        def work() -> State:
+            return backends.lock()
+
+        def done(result: Any) -> None:
+            if isinstance(result, State) and not result.present:
+                self.tiles["lock"].set_subtitle(result.detail)
+                util.warn(result.detail)
+                return
+            self._hide()
+
+        self._run_async(work, done)
+
+    def _hide(self) -> None:
+        if self.window is not None:
+            self.window.set_visible(False)
+
+    # -- live state ------------------------------------------------------
+
+    def _run_async(self, work: Callable[[], Any], done: Callable[[Any], None]) -> None:
+        """Run a blocking backend call off the main loop, apply it on the loop."""
+
+        def runner() -> None:
+            try:
+                result: Any = work()
+            except Exception as error:  # a backend must never kill the shell
+                result = error
+            GLib.idle_add(done, result)
+
+        threading.Thread(target=runner, daemon=True, name="dosh-backend").start()
+
+    def _apply(self, name: str, result: Any) -> bool:
+        tile = self.tiles.get(name)
+        if tile is not None:
+            if isinstance(result, State):
+                tile.apply_state(result)
+            else:
+                tile.set_subtitle("unavailable")
+                util.warn("{0} toggle failed: {1}".format(name, result))
+        if name in {"wifi", "bluetooth"}:
+            self._update_badge()
+        return GLib.SOURCE_REMOVE
+
+    def _refresh(self) -> None:
+        """Re-read the switches and the badge, off the main loop."""
+        if self._busy:
+            return
+        self._busy = True
+
+        def work() -> dict:
+            return {"states": backends.all_states(), "badge": self.store.badge()}
+
+        def done(result: Any) -> bool:
+            self._busy = False
+            if isinstance(result, dict):
+                for name, state in result["states"].items():
+                    tile = self.tiles.get(name)
+                    if tile is not None:
+                        tile.apply_state(state)
+                self._set_badge(result["badge"])
+            return GLib.SOURCE_REMOVE
+
+        def runner() -> None:
+            try:
+                result: Any = work()
+            except Exception as error:
+                result = error
+            GLib.idle_add(done, result)
+
+        threading.Thread(target=runner, daemon=True, name="dosh-status").start()
+
+    def _update_badge(self) -> None:
+        self._set_badge(self.store.badge())
+
+    def _set_badge(self, count: int) -> None:
+        tile = self.tiles.get("notifications")
+        if tile is not None:
+            tile.set_subtitle("none" if not count else "{0} waiting".format(count))
+            tile.set_off(not count)
+
+    def _update_clock(self) -> None:
+        now = time.localtime()
+        if self.clock_label is not None:
+            self.clock_label.set_label(time.strftime(CLOCK_FORMAT, now))
+        if self.date_label is not None:
+            self.date_label.set_label(time.strftime(DATE_FORMAT, now))
+
+    def _on_tick(self) -> bool:
+        if self.window is not None and self.window.get_visible():
+            self._update_clock()
+            self._refresh()
+        return GLib.SOURCE_CONTINUE
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """Entry point for ``dosh home`` (and the homescreen service)."""
+    import sys
+
+    from dosh import util
+
+    if theme.display_missing():
+        util.log("dosh home needs a display: WAYLAND_DISPLAY and DISPLAY are both unset")
+        return 1
+    application = Homescreen()
+    return theme.run_application(application, [sys.argv[0]])

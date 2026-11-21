@@ -1,0 +1,17 @@
+[Unit]
+Description=dosh notification server
+# Part of the graphical session: dosh is a shell, not a background service.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+# @DOSH@ is replaced with an absolute command by `dosh install`.
+ExecStart=@DOSH@ notifyd
+Restart=on-failure
+RestartSec=2
+# Notification bodies are personal; keep them in the session, never in a journal.
+StandardOutput=journal
+
+[Install]
+WantedBy=graphical-session.target

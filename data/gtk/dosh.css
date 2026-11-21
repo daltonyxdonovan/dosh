@@ -1,0 +1,287 @@
+/* dosh: the notification centre and the homescreen.
+ *
+ * No colour literals here.  dosh/theme.py prepends dosh/palette.py's
+ * @define-color block to this file at load time, and
+ * `tests/test_palette.py` enforces that rule, so the palette stays the single
+ * source of truth and this file stays readable.
+ *
+ * Two GTK specifics worth knowing:
+ *   - Adwaita paints buttons through `background-image`, so anything dosh
+ *     restyles sets `background-image: none` and a plain `background-color`;
+ *   - the layer surfaces themselves are transparent, the shapes are the sheet
+ *     and the tiles.
+ */
+
+.panel-window,
+.homescreen-window {
+  background: transparent;
+}
+
+/* -- the notification centre ------------------------------------------- */
+
+.sheet {
+  /* Solid, not translucent: this sheet lands on top of a busy homescreen and
+   * has to stay readable in daylight on a phone. */
+  background-color: @dosh_aubergine_deep;
+  border: 1px solid @dosh_plum;
+  border-radius: 22px;
+  box-shadow: 0 14px 44px @dosh_shadow;
+}
+
+.sheet-header {
+  padding: 14px 12px 10px 18px;
+}
+
+.sheet-icon {
+  color: @dosh_orange;
+}
+
+.sheet-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.sheet-count {
+  font-size: 13px;
+  font-weight: 700;
+  color: @dosh_orange;
+  margin-left: 2px;
+}
+
+.list {
+  padding: 0 12px 14px 12px;
+}
+
+.section {
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: @dosh_fg_faint;
+  margin: 6px 4px 0 4px;
+}
+
+/* A glyph-only button: flat, round, and big enough for a thumb. */
+.ghost {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  border-radius: 999px;
+  color: @dosh_fg_dim;
+}
+
+.ghost:hover {
+  background-color: @dosh_aubergine_soft;
+  color: @dosh_fg;
+}
+
+.ghost:active {
+  background-color: @dosh_aubergine;
+}
+
+/* -- a notification ---------------------------------------------------- */
+
+.card {
+  background-image: none;
+  background-color: @dosh_aubergine_mid;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  padding: 12px 10px 12px 14px;
+}
+
+.card.pinned {
+  border-color: @dosh_plum;
+}
+
+.card.urgent {
+  border-color: @dosh_orange;
+}
+
+.card-icon {
+  color: @dosh_fg_dim;
+}
+
+.card.urgent .card-icon {
+  color: @dosh_orange;
+}
+
+.card-summary {
+  font-size: 14px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.card-body {
+  font-size: 13px;
+  color: @dosh_fg_dim;
+}
+
+.card-meta {
+  font-size: 11px;
+  color: @dosh_fg_faint;
+  margin-top: 2px;
+}
+
+.card-action {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  border-radius: 999px;
+  color: @dosh_fg_faint;
+}
+
+.card-action:hover {
+  background-color: @dosh_aubergine_soft;
+  color: @dosh_fg;
+}
+
+.card-action.pin-active {
+  color: @dosh_orange;
+}
+
+/* -- the empty state --------------------------------------------------- */
+
+.empty {
+  padding: 34px 20px 44px 20px;
+}
+
+.empty-icon {
+  color: @dosh_fg_faint;
+}
+
+.empty-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: @dosh_fg_dim;
+}
+
+.empty-subtitle {
+  font-size: 12px;
+  color: @dosh_fg_faint;
+}
+
+/* -- the homescreen ---------------------------------------------------- */
+
+.homescreen {
+  background-color: @dosh_aubergine_deep;
+}
+
+.clock-block {
+  margin: 42px 26px 6px 26px;
+}
+
+.clock {
+  font-size: 66px;
+  font-weight: 200;
+  color: @dosh_fg;
+  letter-spacing: -2px;
+}
+
+.date {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: @dosh_fg_dim;
+  margin-top: 2px;
+}
+
+.tiles {
+  margin: 14px 18px 6px 18px;
+}
+
+.tile {
+  min-height: 66px;
+  padding: 16px;
+  background-image: none;
+  background-color: @dosh_aubergine_mid;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  color: @dosh_fg;
+}
+
+.tile:hover {
+  background-color: @dosh_aubergine_soft;
+}
+
+.tile:active {
+  background-color: @dosh_aubergine;
+}
+
+/* The terminal is the point of the whole exercise, so it gets the purple. */
+.tile.hero {
+  min-height: 104px;
+  background-color: @dosh_aubergine;
+  border-color: @dosh_plum;
+}
+
+.tile.hero:hover {
+  background-color: @dosh_aubergine_soft;
+}
+
+.tile.hero:active {
+  background-color: @dosh_aubergine_mid;
+}
+
+.tile.quiet {
+  min-height: 54px;
+  background-color: transparent;
+  border-color: @dosh_aubergine_mid;
+  color: @dosh_fg_dim;
+}
+
+.tile.quiet:hover {
+  background-color: @dosh_aubergine_mid;
+  border-color: @dosh_plum;
+}
+
+.tile.off {
+  opacity: 0.55;
+}
+
+.tile-icon {
+  color: @dosh_fg_dim;
+}
+
+.tile.hero .tile-icon {
+  color: @dosh_orange;
+}
+
+.tile-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.tile.hero .tile-title {
+  font-size: 22px;
+}
+
+.tile.quiet .tile-title {
+  color: @dosh_fg_dim;
+}
+
+.tile-subtitle {
+  font-size: 11px;
+  color: @dosh_fg_faint;
+}
+
+.tile.off .tile-subtitle {
+  color: @dosh_fg_faint;
+}
+
+.footer {
+  margin: 12px 0 20px 26px;
+}
+
+.wordmark {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  color: @dosh_fg_faint;
+}
+

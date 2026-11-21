@@ -1,0 +1,17 @@
+[Unit]
+Description=dosh top bar (waybar)
+PartOf=graphical-session.target
+After=graphical-session.target
+Wants=dosh-notifyd.service
+
+[Service]
+Type=simple
+# `dosh bar` execs waybar against the rendered config, so systemd is tracking
+# waybar itself and a waybar crash restarts the unit.
+ExecStart=@DOSH@ bar
+Restart=on-failure
+RestartSec=2
+Environment=DOSH_BAR_ASCII=0
+
+[Install]
+WantedBy=graphical-session.target

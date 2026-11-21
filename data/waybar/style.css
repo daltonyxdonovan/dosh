@@ -1,0 +1,117 @@
+/* dosh: the top bar.
+ *
+ * Waybar parses this with a bare GtkCssProvider, so there is no palette
+ * preamble and the colours have to be literals.  They come from
+ * dosh/palette.py and `tests/test_palette.py` fails the build if this file
+ * grows a colour that is not in that palette.
+ *
+ *   #2c001e  deep aubergine   bar ground
+ *   #4a1136  raised           pill at rest
+ *   #772953  Ubuntu purple    pill when it has something to show
+ *   #8d4c78  plum             hairlines, focus
+ *   #e95420  Ubuntu orange    the badge, and anything that matters
+ *   #f6eef3  text             #c2a3b6  secondary   #8d7183  faint
+ */
+
+* {
+  font-family: "JetBrainsMono Nerd Font", "Ubuntu", "Cantarell", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+window#waybar {
+  background: #2c001e;
+  color: #f6eef3;
+  border-bottom: 1px solid #5e2750;
+}
+
+window#waybar.hidden {
+  opacity: 0.2;
+}
+
+/* The clock: the only thing on the left, and it should look deliberate. */
+#clock {
+  padding: 0 14px;
+  color: #f6eef3;
+  font-weight: 600;
+}
+
+#battery {
+  padding: 0 14px 0 8px;
+  color: #c2a3b6;
+}
+
+#battery.warning {
+  color: #e95420;
+}
+
+#battery.critical {
+  color: #e95420;
+  font-weight: 700;
+}
+
+/* Home: a small quiet glyph that brings the homescreen back. */
+.custom-dosh-home {
+  padding: 0 12px;
+  color: #c2a3b6;
+  font-size: 15px;
+}
+
+.custom-dosh-home:hover {
+  color: #f6eef3;
+}
+
+.custom-dosh-home:active {
+  color: #e95420;
+}
+
+/* The pill.  `.empty` is a quiet outline; `.full` is Ubuntu purple, and the
+ * count inside it is orange (the markup comes from dosh/bar.py). */
+.custom-dosh-notify {
+  min-width: 34px;
+  min-height: 28px;
+  margin: 7px 10px 7px 2px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #4a1136;
+  border: 1px solid #5e2750;
+  color: #c2a3b6;
+  font-size: 14px;
+}
+
+.custom-dosh-notify.full {
+  background: #772953;
+  border: 1px solid #8d4c78;
+  color: #f6eef3;
+}
+
+.custom-dosh-notify.urgent {
+  border: 1px solid #e95420;
+}
+
+.custom-dosh-notify.empty:hover,
+.custom-dosh-notify.full:hover {
+  background: #5e2750;
+}
+
+.custom-dosh-notify.empty:active,
+.custom-dosh-notify.full:active {
+  background: #772953;
+}
+
+/* Waybar's tooltip is a GTK window of its own. */
+tooltip {
+  background: #2c001e;
+  border: 1px solid #8d4c78;
+  border-radius: 12px;
+}
+
+tooltip label {
+  color: #f6eef3;
+  padding: 6px 8px;
+  font-size: 13px;
+}
