@@ -338,6 +338,20 @@ class Osk:
         return shlex.split(raw) if raw else None
 
     @staticmethod
+    def hook() -> None:
+        """Run ``$DOSH_OSK_HOOK`` after the keyboard is shown or hidden.
+
+        What should happen *around* a keyboard is the session's business, not
+        dosh's. On a phone with rounded windows the terminal's bottom corners want to
+        be square while the keyboard covers them and round when it does not, and that
+        is one ``hyprctl setprop`` in a script the session owns; dosh's job is to say
+        *when* the keyboard changed, which is what this is.
+        """
+        raw = os.environ.get("DOSH_OSK_HOOK", "").strip()
+        if raw:
+            util.spawn(shlex.split(raw))
+
+    @staticmethod
     def status() -> State:
         connection = bus(SESSION)
         if connection is None:
@@ -379,6 +393,7 @@ class Osk:
             )
         if not ok:
             return State(Osk.name, True, None, str(message))
+        Osk.hook()
         return Osk.status()
 
     @staticmethod
@@ -389,6 +404,7 @@ class Osk:
         command = Osk.override()
         if command:
             util.spawn(command)
+            Osk.hook()
             return State(Osk.name, True, None, "ran DOSH_OSK_COMMAND")
         return current
 

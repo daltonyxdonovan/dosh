@@ -31,10 +31,26 @@ from dosh import palette, paths, util  # noqa: E402
 from dosh.ipc import POLL_SECONDS, watch_store  # noqa: E402
 from dosh.store import Note, Store, relative_time  # noqa: E402
 
-#: Nerd Font glyphs (nf-fa-bell, nf-fa-home).  ``DOSH_BAR_ASCII=1`` exists for
-#: machines without a patched font -- ``dosh doctor`` says which you have.
-GLYPHS = {"bell": "\uf0f3", "home": "\uf015"}
-ASCII_GLYPHS = {"bell": "notify", "home": "home"}
+#: Nerd Font glyphs (nf-fa-bell, nf-fa-home, nf-fa-keyboard).
+#: ``DOSH_BAR_ASCII=1`` exists for machines without a patched font -- ``dosh doctor``
+#: says which you have.
+GLYPHS = {"bell": "\uf0f3", "home": "\uf015", "keyboard": "\uf11c"}
+ASCII_GLYPHS = {"bell": "notify", "home": "home", "keyboard": "keyboard"}
+
+#: The home button's glyph is the one glyph that lives in ``waybar/config.jsonc``,
+#: and that file is JSON: it carries the glyph as a ``\uXXXX`` escape.  Both
+#: spellings have to be swapped for ASCII mode to work on a machine with no Nerd
+#: Font (the first attempt missed the escape and drew a tofu box next to "notify").
+HOME_GLYPH_FORMS = (GLYPHS["home"], "\\u{0:04x}".format(ord(GLYPHS["home"])))
+
+#: Every glyph the *config file* carries, as opposed to the ones dosh renders into
+#: the pill's markup itself: the home button and the keyboard button.  They share
+#: the home button's two-spellings problem.
+CONFIG_GLYPHS = {"home": GLYPHS["home"], "keyboard": GLYPHS["keyboard"]}
+
+#: The battery's icons are Nerd Font glyphs in the same file, and they get the same
+#: treatment: in ASCII mode the bar says "92%" rather than a box and "92%".
+BATTERY_GLYPHS = ("\uf244", "\uf243", "\uf242", "\uf241", "\uf240")
 
 PLACEHOLDER = "@DOSH@"
 
@@ -231,9 +247,23 @@ def _strip_line_comment(line: str) -> str:
 
 
 def config_text() -> str:
-    """The shipped waybar config with ``@DOSH@`` resolved."""
+    """The shipped waybar config with ``@DOSH@`` resolved.
+
+    ASCII mode swaps the glyphs that live in the config file (the home and keyboard
+    buttons) for their words here, in the *rendered* copy: the shipped file is data a
+    user may edit, and it stays exactly as authored.  The bell is dosh's own and is
+    handled by :func:`badge_markup`.
+    """
     raw = paths.data_file("waybar", "config.jsonc").read_text(encoding="utf-8")
-    return raw.replace(PLACEHOLDER, dosh_command())
+    text = raw.replace(PLACEHOLDER, dosh_command())
+    if ascii_mode():
+        for name, glyph_text in CONFIG_GLYPHS.items():
+            for form in (glyph_text, "\\u{0:04x}".format(ord(glyph_text))):
+                text = text.replace(form, ASCII_GLYPHS[name])
+        for glyph_text in BATTERY_GLYPHS:
+            for form in (glyph_text, "\\u{0:04x}".format(ord(glyph_text))):
+                text = text.replace('"{0}"'.format(form), '""')
+    return text
 
 
 def render_config(directory: Optional[os.PathLike] = None) -> Dict[str, Any]:

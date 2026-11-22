@@ -11,6 +11,7 @@ main loop: a D-Bus call that stalls should never make a tap feel dead.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import Any, Callable, List, Optional, Sequence
@@ -27,6 +28,23 @@ from dosh.store import Store  # noqa: E402
 
 APPLICATION_ID = "io.dosh.Homescreen"
 LAYER_NAMESPACE = "dosh-homescreen"
+
+#: How much of the top edge the bar owns, in logical pixels: the homescreen is a
+#: TOP-layer surface anchored to the top edge, exactly like the bar, and Hyprland
+#: does not push one out of the other's exclusive zone -- so the homescreen simply
+#: starts below the bar (measured: with no margin the bar was there and invisible).
+#: Keep this equal to ``height`` in ``data/waybar/config.jsonc``.
+BAR_HEIGHT = 44
+
+
+def osk_with_terminal() -> bool:
+    """Whether launching the terminal should raise the on-screen keyboard too.
+
+    A phone with no physical keyboard needs it; a phone with one docked does not.  So
+    it is a setting (``DOSH_OSK_WITH_TERMINAL=1``) rather than a behaviour, and the
+    phone sets it and says why.
+    """
+    return util.parse_bool(os.environ.get("DOSH_OSK_WITH_TERMINAL")) is True
 
 #: How often the clock and the switch states are re-read while visible.
 TICK_SECONDS = 5
@@ -116,11 +134,15 @@ class Homescreen(Gtk.Application):
         theme.install_css()
 
     def do_activate(self) -> None:
-        """Show the homescreen (toggling it off again if it is already up)."""
+        """Show the homescreen.
+
+        Idempotent on purpose.  It used to toggle, and on a phone that is a trap:
+        the bar's home button and the bottom handle both mean *go home*, so a
+        second tap on either used to hide the homescreen and leave a grey screen
+        with nothing left to press.  What leaves the homescreen is launching the
+        terminal from it -- and the lock screen, which covers it.
+        """
         window = self._build()
-        if window.get_visible():
-            window.set_visible(False)
-            return
         self._update_clock()
         window.set_visible(True)
         window.present()
@@ -139,14 +161,25 @@ class Homescreen(Gtk.Application):
         )
         # Layer TOP with no exclusive zone: it floats over the desktop when
         # shown, and does not reserve space from anybody when hidden.
-        theme.configure_layer(
+        layered = theme.configure_layer(
             window,
             namespace=LAYER_NAMESPACE,
             layer="top",
             anchors=("top", "bottom", "left", "right"),
+            margins={"top": BAR_HEIGHT},
             exclusive_zone=-1,
             keyboard_mode="none",
         )
+        if layered:
+            # A layer surface is sized by the compositor, but a GtkWindow only
+            # accepts a size it has not vetoed itself: `make_window` builds these
+            # non-resizable, which keeps the 412x800 default and leaves the
+            # homescreen as a column in the corner on any panel wider than a
+            # 412dp phone (measured on a Pixel 8: an 824x1600px sheet in the
+            # top-left of a 1080x2400 panel).  The size *request* is still 412px,
+            # so the sheet cannot be squeezed narrower than a phone; letting the
+            # compositor grow it is what makes the anchors mean anything.
+            window.set_resizable(True)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.add_css_class("homescreen")
@@ -203,7 +236,7 @@ class Homescreen(Gtk.Application):
         lock = Tile(
             ("lock",),
             "Lock",
-            subtitle="loginctl lock-session",
+            subtitle="swipe up to open",
             css_classes=("quiet",),
             on_click=self._on_lock,
         )
@@ -238,6 +271,10 @@ class Homescreen(Gtk.Application):
             self.tiles["terminal"].set_subtitle(state.detail)
             util.warn(state.detail)
             return
+        if osk_with_terminal():
+            # A terminal on a phone with no keyboard: raising the keyboard with it is
+            # the difference between a terminal and a screenshot of one.
+            util.spawn_dosh("osk", "on")
         self._hide()
 
     def _on_notifications(self, _button: Gtk.Button) -> None:
@@ -260,17 +297,14 @@ class Homescreen(Gtk.Application):
         self._run_async(backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result))
 
     def _on_lock(self, _button: Gtk.Button) -> None:
-        def work() -> State:
-            return backends.lock()
+        """Raise the lock screen.
 
-        def done(result: Any) -> None:
-            if isinstance(result, State) and not result.present:
-                self.tiles["lock"].set_subtitle(result.detail)
-                util.warn(result.detail)
-                return
-            self._hide()
-
-        self._run_async(work, done)
+        Spawned rather than called: the curtain is its own application (so a
+        second ``dosh lock`` drops it again instead of stacking another one), and
+        the homescreen must not block behind a window that is deliberately
+        waiting for a thumb.
+        """
+        util.spawn_dosh("lock")
 
     def _hide(self) -> None:
         if self.window is not None:

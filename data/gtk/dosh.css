@@ -13,18 +13,78 @@
  */
 
 .panel-window,
-.homescreen-window {
+.homescreen-window,
+.lock-window {
   background: transparent;
+}
+
+/* -- the lock screen ---------------------------------------------------- */
+
+.lock-window {
+  background: transparent;
+}
+
+.lock {
+  /* The curtain is a solid ground, darker than the homescreen: it exists to be
+   * obviously *not* the desktop, and to keep the clock readable at night. */
+  background-color: @dosh_aubergine_deep;
+  padding: 40px;
+}
+
+.lock-clock {
+  font-size: 84px;
+  font-weight: 300;
+  color: @dosh_fg;
+}
+
+.lock-date {
+  font-size: 16px;
+  color: @dosh_fg_dim;
+}
+
+.lock-hint {
+  margin-top: 44px;
+  color: @dosh_orange;
+}
+
+.lock-words {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: @dosh_fg_faint;
+}
+
+/* -- the bottom handle -------------------------------------------------- */
+
+.handle-window {
+  background: transparent;
+}
+
+.handle {
+  background: transparent;
+}
+
+.handle-pill {
+  /* The one thing on the phone that says "swipe from here": a hairline of plum in
+   * the bottom edge, wide enough to aim at with a thumb. */
+  min-width: 132px;
+  min-height: 5px;
+  background-color: @dosh_plum;
+  border-radius: 3px;
+  opacity: 0.9;
 }
 
 /* -- the notification centre ------------------------------------------- */
 
 .sheet {
-  /* Solid, not translucent: this sheet lands on top of a busy homescreen and
-   * has to stay readable in daylight on a phone. */
+  /* Solid, not translucent, and *edge to edge*: this sheet lands on top of a busy
+   * homescreen and has to stay readable in daylight on a phone.  The border is
+   * thick and the corners are the phone's own -- 48 logical px, a little softer
+   * than the compositor's 40px window rounding, because the sheet sits *on* the
+   * the screen's, and a 1px hairline with a 22px corner read as a card floating
+   * over the phone rather than as the phone's surface. */
   background-color: @dosh_aubergine_deep;
-  border: 1px solid @dosh_plum;
-  border-radius: 22px;
+  border: 6px solid @dosh_plum;
+  border-radius: 48px;
   box-shadow: 0 14px 44px @dosh_shadow;
 }
 

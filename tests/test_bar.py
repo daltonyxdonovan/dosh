@@ -78,6 +78,46 @@ class PayloadTests(unittest.TestCase):
 
 
 class JsoncTests(unittest.TestCase):
+    def test_the_home_glyph_follows_ascii_mode(self) -> None:
+        """The home button's glyph lives in the config file, so it is swapped there.
+
+        Without this, ASCII mode produced "notify" next to a tofu box on a machine
+        with no Nerd Font: the pill was dosh's, the home button was the file's.
+        """
+        with mock.patch.dict(os.environ, {"DOSH_BAR_ASCII": "1"}):
+            text = bar.config_text()
+        for form in bar.HOME_GLYPH_FORMS:
+            self.assertNotIn(form, text)
+        for glyph_text in bar.BATTERY_GLYPHS:
+            self.assertNotIn('"{0}"'.format(glyph_text), text)
+            self.assertNotIn('"\\u{0:04x}"'.format(ord(glyph_text)), text)
+        self.assertIn('"format": "home"', text)
+        self.assertIn('"format": "keyboard"', text)  # same two-spellings problem
+        self.assertIn('""', text)  # the battery's icons are emptied, not left as tofu
+        with mock.patch.dict(os.environ, {"DOSH_BAR_ASCII": "0"}):
+            self.assertIn(bar.HOME_GLYPH_FORMS[1], bar.config_text())
+            # The keyboard button keeps its glyph -- spelled as JSON does, i.e. as an
+            # escape in the file text.
+            self.assertIn(
+                "\\u{0:04x}".format(ord(bar.GLYPHS["keyboard"])), bar.config_text()
+            )
+            self.assertIn(
+                "\\u{0:04x}".format(ord(bar.BATTERY_GLYPHS[0])), bar.config_text()
+            )
+
+    def test_the_homescreen_reserves_exactly_the_bar_height(self) -> None:
+        """The two files that have to agree about the top edge, made to agree.
+
+        The homescreen is a TOP-layer surface anchored to the top edge, and Hyprland
+        does not push it out of the bar's exclusive zone -- so it reserves the space
+        itself, from a constant in dosh/homescreen.py.  If the bar grows, the
+        homescreen has to grow its margin with it.
+        """
+        from dosh import homescreen
+
+        config = json.loads(bar.strip_jsonc(bar.config_text()))
+        self.assertEqual(homescreen.BAR_HEIGHT, config["height"])
+
     def test_strip_jsonc_removes_comments_and_trailing_commas(self) -> None:
         source = """{
   // a comment
@@ -150,6 +190,19 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("custom/dosh-home", document)
         self.assertTrue(document["custom/dosh-notify"]["exec"].endswith("notify watch"))
         self.assertFalse(document["custom/dosh-notify"]["exec-on-event"])
+
+    def test_the_bar_can_raise_the_keyboard(self) -> None:
+        """The bar is the only thing on this phone that can: there is no other tap.
+
+        A wayland client cannot ask for a keyboard, Hyprland cannot bind a touch (its
+        mouse binds never fire on one), and squeekboard only shows when told -- in
+        Phosh that was phosh's job, so here it is a button one row above the terminal.
+        """
+        document = json.loads(bar.strip_jsonc(bar.config_text()))
+        self.assertIn("custom/dosh-keyboard", document["modules-right"])
+        self.assertTrue(
+            document["custom/dosh-keyboard"]["on-click"].endswith("osk toggle")
+        )
 
     def test_validate_config_reports_a_module_that_is_not_defined(self) -> None:
         broken = '{"modules-right": ["custom/nope"], "custom/other": {}}'

@@ -270,11 +270,18 @@ def _cmd_home(args: argparse.Namespace) -> int:
     return homescreen.main()
 
 
+def _cmd_handle(args: argparse.Namespace) -> int:
+    from dosh import handle
+
+    return handle.main()
+
+
 def session_children(
     *,
     daemon: bool = True,
     bar: bool = True,
     homescreen: bool = True,
+    handle: bool = True,
     replace: bool = False,
 ) -> List[List[str]]:
     """The dosh subcommands ``dosh session`` runs, in order.
@@ -282,51 +289,76 @@ def session_children(
     Factored out so a test can check they are all real subcommands: the first
     version of this spawned ``homescreen``, which does not exist (it is ``home``),
     and the only symptom was a homescreen that never appeared.
+
+    The homescreen comes *before* the bar, and that order is load-bearing on a
+    wlroots compositor: within a layer, the surface mapped last is the one on top,
+    and both of these are ``Layer.TOP``. Started the other way round, the
+    homescreen covers the bar -- measured on the phone (the bar was there, and
+    invisible, until it was restarted).
     """
     plan: List[List[str]] = []
     if daemon:
         plan.append(["notifyd", "--replace"] if replace else ["notifyd"])
-    if bar:
-        plan.append(["bar"])
     if homescreen:
         plan.append(["home"])
+    if bar:
+        plan.append(["bar"])
+    if handle:
+        plan.append(["handle"])
     return plan
 
 
-def _cmd_session(args: argparse.Namespace) -> int:
-    """Run daemon + bar + homescreen together and stop them together.
+#: How many times one child of ``dosh session`` is restarted before the session gives
+#: up on it.  A child that keeps dying is a bug in that child, and restarting it for
+#: ever hides the bug while filling the journal; a child that dies *once* is what an
+#: evening on a phone looks like.
+RESTART_LIMIT = 5
 
-    The supported way to start dosh where there is no systemd user session
-    (postmarketOS runs OpenRC) and the convenient way while developing.
+
+def restart_child(count: int) -> bool:
+    """Whether a child that has exited ``count`` times is worth starting again."""
+    return count <= RESTART_LIMIT
+
+
+def _cmd_session(args: argparse.Namespace) -> int:
+    """Run the session's surfaces, and keep them running.
+
+    A child that exits is restarted; the session is torn down only when one child
+    keeps exiting (see :data:`RESTART_LIMIT`) or when the session is asked to stop.
+    That is the difference between a shell and a vanishing act: a phone whose whole
+    UI disappears and comes back because one of its five processes hiccupped is
+    indistinguishable from a crash, and the wrapper above this -- a compositor exec
+    line, a systemd unit -- can only see the session, not which child died.
     """
-    children: List[Tuple[str, subprocess.Popen]] = []
+    running: List[List[Any]] = []  # [arguments, name, Popen]
 
     def start(arguments: Sequence[str]) -> None:
         name = arguments[0]
         # Own session per child, so stopping a child takes its own children too.
         child = subprocess.Popen(util.dosh_argv_prefix() + list(arguments), start_new_session=True)
-        children.append((name, child))
+        running.append([list(arguments), name, child])
         util.log("started {0} (pid {1})".format(name, child.pid))
 
     plan = session_children(
         daemon=not args.no_daemon,
         bar=not args.no_bar,
         homescreen=not args.no_homescreen,
+        handle=not args.no_handle,
         replace=args.replace,
     )
     for arguments in plan:
         start(arguments)
 
-    if not children:
-        util.die("nothing to run: --no-bar, --no-homescreen and --no-daemon is nothing")
+    if not running:
+        util.die("nothing to run: --no-bar, --no-homescreen, --no-handle and --no-daemon is nothing")
 
     def stop() -> int:
-        util.log("stopping {0} child process(es)".format(len(children)))
-        for _name, child in children:
+        util.log("stopping {0} child process(es)".format(len(running)))
+        for _arguments, _name, child in running:
             if child.poll() is None:
                 _signal_group(child, signal.SIGTERM)
         deadline = time.time() + 5
-        for _name, child in children:
+        for _arguments, _name, child in running:
             while child.poll() is None and time.time() < deadline:
                 time.sleep(0.05)
             if child.poll() is None:
@@ -336,6 +368,7 @@ def _cmd_session(args: argparse.Namespace) -> int:
         return EXIT_FAIL if failure else EXIT_OK
 
     failure = 0
+    restarts: dict = {}
 
     def handler(_number: int, _frame: Any) -> None:
         stop()
@@ -345,12 +378,29 @@ def _cmd_session(args: argparse.Namespace) -> int:
         signal.signal(number, handler)
     try:
         while True:
-            for name, child in children:
+            for entry in running:
+                arguments, name, child = entry
                 status = child.poll()
-                if status is not None:
-                    util.log("{0} exited ({1}); stopping the rest".format(name, status))
+                if status is None:
+                    continue
+                count = restarts.get(name, 0) + 1
+                if not restart_child(count):
+                    util.log(
+                        "{0} exited ({1}) {2} times; stopping the rest".format(name, status, count - 1)
+                    )
                     failure = status
                     return stop()
+                restarts[name] = count
+                util.log(
+                    "{0} exited ({1}); restarting it ({2}/{3})".format(
+                        name, status, count, RESTART_LIMIT
+                    )
+                )
+                fresh = subprocess.Popen(
+                    util.dosh_argv_prefix() + arguments, start_new_session=True
+                )
+                entry[2] = fresh
+                util.log("started {0} (pid {1})".format(name, fresh.pid))
             time.sleep(0.5)
     except KeyboardInterrupt:
         return stop()
@@ -377,7 +427,18 @@ def _cmd_terminal(args: argparse.Namespace) -> int:
 
 
 def _cmd_lock(args: argparse.Namespace) -> int:
-    return _toggle_result("lock", backends.lock(), quiet=args.quiet)
+    """Lock the phone: dosh's own curtain, or ``$DOSH_LOCK_COMMAND``.
+
+    The environment variable is checked here rather than inside
+    :mod:`dosh.lockscreen` so that setting it removes the curtain from the
+    picture entirely -- a session locker is a different program with a different
+    idea of what "locked" means, and both at once would be two curtains.
+    """
+    if os.environ.get("DOSH_LOCK_COMMAND", "").strip():
+        return _toggle_result("lock", backends.lock(), quiet=args.quiet)
+    from dosh import lockscreen
+
+    return lockscreen.main()
 
 
 def _cmd_wifi(args: argparse.Namespace) -> int:
@@ -592,7 +653,8 @@ def _doctor_checks() -> List[Tuple[str, str, str]]:
     add(
         "loginctl",
         _command_exists("loginctl"),
-        "lock, or set DOSH_LOCK_COMMAND",
+        "dosh draws its own lock screen; loginctl is used only when "
+        "DOSH_LOCK_COMMAND asks for a session locker",
         soft=True,
     )
 
@@ -854,12 +916,16 @@ def build_parser() -> argparse.ArgumentParser:
     bar.add_argument("passthrough", nargs=argparse.REMAINDER, help="extra arguments for waybar")
     bar.set_defaults(handler=_cmd_bar)
 
-    home = sub.add_parser("home", help="show the homescreen (toggles it off if it is up)")
+    home = sub.add_parser("home", help="show the homescreen")
     home.set_defaults(handler=_cmd_home)
+
+    handle = sub.add_parser("handle", help="the bottom handle: swipe up to go home")
+    handle.set_defaults(handler=_cmd_handle)
 
     session = sub.add_parser("session", help="run daemon + bar + homescreen together")
     session.add_argument("--no-bar", action="store_true")
     session.add_argument("--no-homescreen", action="store_true")
+    session.add_argument("--no-handle", action="store_true")
     session.add_argument("--no-daemon", action="store_true")
     session.add_argument("--replace", action="store_true", help="daemon: take the name over")
     session.set_defaults(handler=_cmd_session)
@@ -875,7 +941,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("wifi", _cmd_wifi, "wireless radio (on|off|toggle|status)"),
         ("bluetooth", _cmd_bluetooth, "bluetooth radio (on|off|toggle|status)"),
         ("osk", _cmd_osk, "on-screen keyboard (on|off|toggle|status)"),
-        ("lock", _cmd_lock, "lock the session"),
+        ("lock", _cmd_lock, "lock the phone (swipe up to open)"),
     ):
         entry = sub.add_parser(name, help=help_text)
         entry.add_argument("--quiet", "-q", action="store_true")

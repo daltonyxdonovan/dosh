@@ -239,14 +239,21 @@ class InstallTests(CliTestCase):
 class SessionTests(CliTestCase):
     def test_session_with_nothing_to_run_is_an_error(self) -> None:
         code, _out, err = self.dosh_output(
-            "session", "--no-bar", "--no-homescreen", "--no-daemon"
+            "session", "--no-bar", "--no-homescreen", "--no-handle", "--no-daemon"
         )
         self.assertEqual(code, 1)
         self.assertIn("nothing to run", err)
 
-    def test_plan_covers_all_three_surfaces_by_default(self) -> None:
+    def test_plan_covers_every_surface_by_default(self) -> None:
         plan = cli.session_children()
-        self.assertEqual([arguments[0] for arguments in plan], ["notifyd", "bar", "home"])
+        self.assertEqual(
+            [arguments[0] for arguments in plan], ["notifyd", "home", "bar", "handle"]
+        )
+
+    def test_the_bar_is_started_after_the_homescreen(self) -> None:
+        """Within a layer the last surface mapped is on top, and both are TOP."""
+        plan = [arguments[0] for arguments in cli.session_children(daemon=False)]
+        self.assertLess(plan.index("home"), plan.index("bar"))
 
     def test_every_planned_command_is_a_real_subcommand(self) -> None:
         parser = cli.build_parser()
@@ -259,12 +266,21 @@ class SessionTests(CliTestCase):
     def test_replace_is_only_added_for_the_daemon(self) -> None:
         plan = cli.session_children(replace=True)
         self.assertEqual(plan[0], ["notifyd", "--replace"])
-        self.assertEqual(plan[1:], [["bar"], ["home"]])
+        self.assertEqual(plan[1:], [["home"], ["bar"], ["handle"]])
 
     def test_surfaces_can_be_left_out(self) -> None:
-        self.assertEqual(cli.session_children(bar=False, homescreen=False), [["notifyd"]])
-        self.assertEqual(cli.session_children(daemon=False), [["bar"], ["home"]])
-        self.assertEqual(cli.session_children(daemon=False, bar=False, homescreen=False), [])
+        self.assertEqual(
+            cli.session_children(bar=False, homescreen=False), [["notifyd"], ["handle"]]
+        )
+        self.assertEqual(cli.session_children(daemon=False), [["home"], ["bar"], ["handle"]])
+        self.assertEqual(
+            cli.session_children(daemon=False, bar=False, homescreen=False),
+            [["handle"]],
+        )
+        self.assertEqual(
+            cli.session_children(daemon=False, bar=False, homescreen=False, handle=False),
+            [],
+        )
 
 
 if __name__ == "__main__":  # pragma: no cover

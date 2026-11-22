@@ -149,6 +149,26 @@ def layer_shell_module() -> Optional[Any]:
     return None
 
 
+def phone_size() -> Tuple[int, int]:
+    """How big a phone-shaped surface should be: *this* display, or the default.
+
+    dosh's surfaces are drawn for a 412dp phone, and for the homescreen and the
+    curtain that is enough -- they are anchored to every edge and the compositor
+    sizes them.  A sheet is not: the notification centre is a *sized* surface, and
+    one pinned to 412 logical px on a wider panel leaves a strip of desktop down
+    the side of it (measured on the phone: 540 logical px at scale 2).  So ask the
+    display, and fall back to the 412x800 that the design assumes.
+    """
+    display = Gdk.Display.get_default()
+    if display is not None:
+        monitors = display.get_monitors()
+        if monitors is not None and monitors.get_n_items() > 0:
+            geometry = monitors.get_item(0).get_geometry()
+            if geometry.width > 0 and geometry.height > 0:
+                return (int(geometry.width), int(geometry.height))
+    return (PHONE_WIDTH, PHONE_HEIGHT)
+
+
 def layer_shell_available() -> bool:
     return layer_shell_module() is not None
 

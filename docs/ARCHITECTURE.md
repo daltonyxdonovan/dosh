@@ -1,6 +1,6 @@
 # How dosh fits together
 
-Four processes, one file, and a rule about who may write it.
+Five surfaces, one file, and a rule about who may write it.
 
 ```
                   org.freedesktop.Notifications          io.dosh.Shell
@@ -131,7 +131,56 @@ cannot use variables, so `data/waybar/style.css` holds literals — and
 included (the colour table at the top of that file is a copy of the palette and
 has to stay honest).
 
-## Adding toasts
+## The lock screen is a curtain, and says so
+
+`dosh/lockscreen.py` is a fifth surface and the smallest of them: a layer
+`OVERLAY` window anchored to every edge, carrying the clock, the date, and a
+chevron. It is a `Gtk.Application` (`io.dosh.Lockscreen`) for the same reason the
+centre and the homescreen are — `dosh lock` reaches the *running* instance and
+toggles it, so the Lock tile cannot end up with two curtains stacked.
+
+Three choices worth the words:
+
+* **No password.** The phone this was written for has no keyboard; an on-screen
+  keyboard cannot type into a surface that has grabbed the keyboard for itself;
+  and a lock screen that asks for something the user cannot produce is a brick
+  with a clock on it. Swiping up is the whole interaction, and the curtain is
+  honestly documented as a curtain rather than a lock.
+* **`keyboard_mode="exclusive"`**, not `"none"`. A curtain that leaves the
+  keyboard with whatever is underneath it is not a curtain. (The homescreen is
+  the opposite case and uses `"none"`: it is a launcher, and nothing should be
+  typed into it.)
+* **One gesture, and its own arithmetic.** A `GtkGestureDrag` moves the content
+  and reports its offset on release; `travel()` and `should_unlock()` turn that
+  into a decision, and both are pure functions so the gesture is testable without
+  a compositor. Adding a `GtkGestureSwipe` alongside it was the first attempt and
+  it lost the release to the drag tracker.
+
+`DOSH_LOCK_COMMAND` bypasses all of it: when it is set, `dosh lock` runs that
+program and never raises the curtain, so `swaylock -f` / `gtklock` remain one
+environment variable away.
+
+## The handle, and the two layer facts that bite
+
+`dosh/handle.py` is the smallest surface dosh has: a 16px strip anchored to the
+bottom edge, holding a 132px pill. A swipe up (36px) or a tap runs `dosh home`.
+It exists because of what a full-screen terminal does to a phone with no
+decorations and no launcher: without it, the only way out of ptyxis is a
+keyboard, and the phone is a one-way door that a thumb cannot open.
+
+Two facts about layer surfaces were learned the hard way on the phone, and both
+are now encoded in the code:
+
+* **Within a layer, the surface mapped last is on top.** The bar and the
+  homescreen are both `Layer.TOP`, so `session_children` starts the homescreen
+  *before* the bar (`["notifyd", "home", "bar", "handle"]`). Started the other way
+  round the bar is present, correct and invisible — measured, then fixed.
+* **An exclusive zone is not honoured between two surfaces in the same layer.**
+  The bar reserves 44px (`exclusive_zone = "auto"`), and Hyprland does not push the
+  homescreen out of it, so the homescreen reserves the same 44px itself
+  (`homescreen.BAR_HEIGHT`, with a test that fails if the bar's configured height
+  and that constant drift apart). The lock screen deliberately keeps *no* margin:
+  a curtain covers the bar too.
 
 The shape is already there, which is why it was left out rather than half-done: a
 toast window built like the centre's (`theme.configure_layer` with

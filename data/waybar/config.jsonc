@@ -7,6 +7,15 @@
   "layer": "top",
   "position": "top",
   "height": 44,
+  // Do NOT reserve the 44px.  A phone has no title bars, so a window's top edge is
+  // the top of the screen; with the bar reserving space the window starts *below* it
+  // and its rounded top corners leave a dead triangle at each side that shows the
+  // compositor's background (the "very thick borders" problem, upside down).  Letting
+  // windows fill the screen puts those corners behind the bar, where nothing can see
+  // them, and the visible top edge is square -- which is what a phone wants.
+  // dosh's own surfaces do not rely on this: the homescreen reserves the bar's height
+  // itself (homescreen.BAR_HEIGHT).
+  "exclusive": false,
   "spacing": 6,
   "margin-top": 0,
   "margin-left": 0,
@@ -15,7 +24,7 @@
   "fixed-center": true,
   "modules-left": ["clock"],
   "modules-center": [],
-  "modules-right": ["custom/dosh-home", "custom/dosh-notify", "battery"],
+  "modules-right": ["custom/dosh-home", "custom/dosh-keyboard", "custom/dosh-notify", "battery"],
 
   // Left: the time.  Anything more is noise on a phone.
   "clock": {
@@ -24,11 +33,23 @@
     "tooltip": true
   },
 
-  // Right: home, then the notification pill, then the battery.
+  // Right: home, the keyboard, the notification pill, then the battery.
   "custom/dosh-home": {
     "format": "\uf015",
     "tooltip": false,
     "on-click": "@DOSH@ home"
+  },
+
+  // The keyboard, because nothing else on this phone can raise it: squeekboard has
+  // no "show me" gesture of its own (in Phosh that policy was phosh's, watching
+  // text-input focus), a wayland client cannot ask for it, and the compositor
+  // cannot bind a tap -- so the bar carries the button.  It toggles both ways, and
+  // it is always one tap away, including with a terminal in front, which is where
+  // you want a keyboard.
+  "custom/dosh-keyboard": {
+    "format": "\uf11c",
+    "tooltip": false,
+    "on-click": "@DOSH@ osk toggle"
   },
 
   // The pill.  `dosh notify watch` never exits, so waybar streams its output:

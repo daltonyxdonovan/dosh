@@ -174,6 +174,21 @@ class OskTests(unittest.TestCase):
         spawn.assert_called_once_with(["echo", "wobbly"])
         self.assertTrue(state.present)
 
+    def test_the_hook_runs_after_the_keyboard_changes(self) -> None:
+        """dosh says *when* the keyboard changed; the session says what to do about it."""
+        with wired(properties={self.KEY: False}), mock.patch.dict(
+            os.environ, {"DOSH_OSK_HOOK": "pu-osk-corners --quiet"}
+        ):
+            with mock.patch.object(util, "spawn") as spawn:
+                backends.Osk.set_visible(True)
+        spawn.assert_called_once_with(["pu-osk-corners", "--quiet"])
+
+    def test_no_hook_is_not_a_hook(self) -> None:
+        with mock.patch.dict(os.environ, {"DOSH_OSK_HOOK": "", "DOSH_OSK_COMMAND": ""}):
+            with mock.patch.object(util, "spawn") as spawn:
+                backends.Osk.hook()
+        spawn.assert_not_called()
+
 
 class LockTests(unittest.TestCase):
     def test_override_wins(self) -> None:

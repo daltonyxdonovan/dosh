@@ -54,18 +54,24 @@ window#waybar.hidden {
   font-weight: 700;
 }
 
-/* Home: a small quiet glyph that brings the homescreen back. */
-.custom-dosh-home {
+/* Home and keyboard: small quiet glyphs.  Home brings the homescreen back, the
+ * keyboard raises squeekboard (or puts it away) -- including with a terminal in
+ * front, where the alternative used to be: go home, tap the Keyboard tile, come
+ * back. */
+.custom-dosh-home,
+.custom-dosh-keyboard {
   padding: 0 12px;
   color: #c2a3b6;
   font-size: 15px;
 }
 
-.custom-dosh-home:hover {
+.custom-dosh-home:hover,
+.custom-dosh-keyboard:hover {
   color: #f6eef3;
 }
 
-.custom-dosh-home:active {
+.custom-dosh-home:active,
+.custom-dosh-keyboard:active {
   color: #e95420;
 }
 

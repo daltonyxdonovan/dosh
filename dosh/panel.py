@@ -32,8 +32,18 @@ LAYER_NAMESPACE = "dosh-panel"
 #: Rebuild interval so "4m" ages stay honest while the sheet is open.
 AGE_REFRESH_SECONDS = 30
 
-#: How tall the sheet is allowed to grow on a phone before it scrolls.
-MAX_SHEET_HEIGHT = 560
+#: How much of the phone's height the centre may grow to before it scrolls.  A
+#: fraction rather than a pixel count: the sheet is sized from the display (see
+#: ``theme.phone_size``), and a sheet is the one surface that is *sized* rather than
+#: anchored to every edge.
+MAX_SHEET_FRACTION = 0.85
+
+#: The gaps between the sheet and the screen edges.  Zero on purpose: the centre is
+#: the phone's *own* surface when it is up, not a card floating over one -- anything
+#: left around the edges shows the desktop through it, which is what a notification
+#: centre must never do.
+SHEET_MARGIN_SIDE = 0
+SHEET_MARGIN_TOP = 0
 
 
 def meta_line(note: Note, *, now: Optional[float] = None) -> str:
@@ -167,11 +177,12 @@ class Panel(Gtk.Application):
     def _build(self) -> Gtk.Window:
         if self.window is not None:
             return self.window
+        width, height = theme.phone_size()
         window = theme.make_window(
             self,
             css_class="panel-window",
             title="dosh notifications",
-            size=(theme.PHONE_WIDTH, theme.PHONE_HEIGHT),
+            size=(width - 2 * SHEET_MARGIN_SIDE, height),
         )
         # No gtk4-layer-shell means a normal window, placed by data/compositor.
         theme.configure_layer(
@@ -179,7 +190,7 @@ class Panel(Gtk.Application):
             namespace=LAYER_NAMESPACE,
             layer="overlay",
             anchors=("top", "left", "right"),
-            margins={"top": 6, "left": 10, "right": 10},
+            margins={"top": SHEET_MARGIN_TOP, "left": SHEET_MARGIN_SIDE, "right": SHEET_MARGIN_SIDE},
             exclusive_zone=-1,
             keyboard_mode="none",
         )
@@ -191,7 +202,9 @@ class Panel(Gtk.Application):
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.scroller.set_propagate_natural_height(True)
-        self.scroller.set_max_content_height(MAX_SHEET_HEIGHT)
+        self.scroller.set_max_content_height(
+            int(theme.phone_size()[1] * MAX_SHEET_FRACTION)
+        )
         self.scroller.set_vexpand(True)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.list_box.add_css_class("list")
