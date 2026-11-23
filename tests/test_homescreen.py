@@ -1,9 +1,9 @@
 """The homescreen's own decisions: the ones that are not GTK.
 
-A phone that launches a terminal needs to know whether anyone can type into it, and
-the notification centre's size depends on the display rather than on a constant, so
-both are functions with no widget in them -- and therefore testable without a
-display.
+A phone that launches a terminal needs to know whether anyone can type into it, a
+tile's icon has to change with the state it is showing, and the Wi-Fi tile's name
+comes from a backend the main loop must not wait on -- so all of them are
+functions or methods with no widget in them, and testable without a display.
 """
 
 from __future__ import annotations
@@ -13,6 +13,40 @@ import unittest
 from unittest import mock
 
 from dosh import backends, homescreen, theme
+
+
+class TileIconTests(unittest.TestCase):
+    """Which icon spelling a tile shows: the state-aware half of a tile's look."""
+
+    def test_a_two_icon_tile_swaps_at_the_off_state(self) -> None:
+        # ICONS resolves the names; with no display theme.icon_name returns the
+        # first candidate of the list it was handed, so this pins the order.
+        self.assertIn("wireless", homescreen.tile_icon(("wifi", "wifi_off"), False))
+        self.assertIn("offline", homescreen.tile_icon(("wifi", "wifi_off"), True))
+
+    def test_a_one_icon_tile_keeps_it(self) -> None:
+        # "" is the answer for "leave the icon alone": the terminal, the drawer
+        # and the traffic readout have one icon and no off state to show.
+        self.assertEqual(homescreen.tile_icon(("terminal",), True), "")
+        self.assertEqual(homescreen.tile_icon((), True), "")
+
+    def test_the_off_icon_falls_back_to_the_on_one(self) -> None:
+        # A theme without the off spelling must still show something: the
+        # candidate list is the off name first, then the on name.
+        names: list = []
+
+        def icon_name(*candidates: str) -> str:
+            names.append(candidates)
+            return candidates[-1]
+
+        with mock.patch.object(homescreen.theme, "icon_name", icon_name):
+            chosen = homescreen.tile_icon(("wifi", "wifi_off"), True)
+        self.assertEqual(chosen, "wifi")
+        self.assertEqual(names, [("wifi_off", "wifi")])
+
+    def test_a_bell_tile_has_an_off_spelling_too(self) -> None:
+        self.assertIn("notifications", homescreen.tile_icon(("bell", "bell_off"), False))
+        self.assertIn("disabled", homescreen.tile_icon(("bell", "bell_off"), True))
 
 
 class SsidRefreshTests(unittest.TestCase):

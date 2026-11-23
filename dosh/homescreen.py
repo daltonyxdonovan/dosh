@@ -82,6 +82,24 @@ CLOCK_FORMAT = "%H:%M"
 DATE_FORMAT = "%A %-d %B"
 
 
+def tile_icon(icons: Sequence[str], off: bool) -> str:
+    """Which icon a tile shows in this state, or ``""`` for "leave it alone".
+
+    A tile is handed its icons as ``(on, off)`` -- ``("wifi", "wifi_off")`` --
+    because a square that looks identical with the radio off is a square that
+    lies: the icon is the first thing the eye checks and it was the last thing
+    that changed.  The first candidate is the on-state icon and the second the
+    off-state one, and each falls back to the other when the theme has neither, so
+    this can never leave a tile without an icon.  A tile with one icon (the
+    terminal, the drawer, the traffic readout) keeps it.
+    """
+    if len(icons) < 2:
+        return ""
+    first, second = icons[0], icons[1]
+    wanted, fallback = (second, first) if off else (first, second)
+    return theme.icon_name(wanted, fallback)
+
+
 class Tile(Gtk.Button):
     """A thumb-sized button with an icon, a title, and a state line."""
 
@@ -105,7 +123,10 @@ class Tile(Gtk.Button):
 
         layout = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         layout.set_valign(Gtk.Align.CENTER)
-        layout.append(theme.image(*icons, size=34 if hero else 24, css_class="tile-icon"))
+        self._icons = tuple(icons)
+        self._icon_name = ""
+        self._icon = theme.image(*icons, size=34 if hero else 24, css_class="tile-icon")
+        layout.append(self._icon)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_valign(Gtk.Align.CENTER)
         # Ellipsised labels keep the tile's *minimum* width small, which is what
@@ -127,11 +148,17 @@ class Tile(Gtk.Button):
         self._subtitle.set_label(text)
 
     def set_off(self, off: bool) -> None:
-        """Dim the tile: used for radios that are off, and for an empty drawer."""
+        """Dim the tile, and show the off spelling of its icon if it has one."""
         if off:
             self.add_css_class("off")
         else:
             self.remove_css_class("off")
+        name = tile_icon(self._icons, off)
+        # Compared before setting: this runs on every five-second refresh, and an
+        # icon that is already right does not need to be re-resolved.
+        if name and name != self._icon_name:
+            self._icon_name = name
+            self._icon.set_from_icon_name(name)
 
     def apply_state(self, state: State) -> None:
         """Show what a backend actually reports."""
@@ -283,14 +310,17 @@ class Homescreen(Gtk.Application):
         grid.attach(terminal, 0, 0, 2, 1)
 
         notifications = Tile(
-            ("bell",),
+            ("bell", "bell_off"),
             "Notifications",
             subtitle="",
             on_click=self._on_notifications,
         )
         wifi = Tile(("wifi", "wifi_off"), "Wi-Fi", subtitle="", on_click=self._on_wifi)
         bluetooth = Tile(
-            ("bluetooth", "bluetooth_off"), "Bluetooth", subtitle="", on_click=self._on_bluetooth
+            ("bluetooth", "bluetooth_off"),
+            "Bluetooth",
+            subtitle="",
+            on_click=self._on_bluetooth,
         )
         apps_tile = Tile(
             ("apps",),
@@ -385,14 +415,14 @@ class Homescreen(Gtk.Application):
         util.spawn_dosh("settings", "open")
 
     def _on_wifi(self, _button: Gtk.Button) -> None:
-        tile = self.tiles["wifi"]
-        tile.set_subtitle("\u2026")
+        self._set_subtitle("wifi", "..")
         self._run_async(backends.Wifi.toggle, lambda result: self._apply("wifi", result))
 
     def _on_bluetooth(self, _button: Gtk.Button) -> None:
-        tile = self.tiles["bluetooth"]
-        tile.set_subtitle("\u2026")
-        self._run_async(backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result))
+        self._set_subtitle("bluetooth", "..")
+        self._run_async(
+            backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result)
+        )
 
     def _on_apps(self, _button: Gtk.Button) -> None:
         """Show the app drawer.
@@ -455,6 +485,11 @@ class Homescreen(Gtk.Application):
             # lookup can never leave the tile blank.
             tile.set_subtitle(self._current_ssid)
 
+    def _set_subtitle(self, name: str, text: str) -> None:
+        tile = self.tiles.get(name)
+        if tile is not None:
+            tile.set_subtitle(text)
+
     def _read_ssid(self, wifi: Optional[State]) -> str:
         """The connected network's name, asked at most once per ``SSID_SECONDS``.
 
@@ -494,8 +529,8 @@ class Homescreen(Gtk.Application):
             try:
                 counters = traffic.summary()
             except Exception as error:  # a stat is never worth taking the shell down
-                counters = traffic.unavailable_reason()
-                util.warn("traffic: {0}".format(error))
+                counters = traffic.NO_COUNTERS
+                util.warn("traffic: {0} ({1})".format(error, traffic.unavailable_reason()))
             states = backends.all_states()
             return {
                 "states": states,
