@@ -18,6 +18,18 @@ Two things that used to be here and are deliberately not:
 
 Backend reads and toggles run on worker threads and apply their result on the
 main loop: a D-Bus call that stalls should never make a tap feel dead.
+
+Two rules about *leaving* this screen, because getting them wrong is what a
+flicker is made of:
+
+* the homescreen is hidden for an ordinary **window** (the terminal) and only
+  then: a window cannot be stacked above a layer surface, so nothing else would
+  uncover it;
+* it is *not* hidden for another dosh surface (Settings, the app drawer).  Those
+  are ``top``-layer surfaces too and the one mapped last is the one on top, so the
+  new surface covers the homescreen by itself.  Hiding first used to leave one
+  frame with nothing on the screen at all -- whatever was underneath showed
+  through -- which read as the shell breaking for a blink.
 """
 
 from __future__ import annotations
@@ -150,9 +162,9 @@ class Homescreen(Gtk.Application):
         Idempotent on purpose.  It used to toggle, and on a phone that is a trap:
         the bar's home button and the bottom handle both mean *go home*, so a
         second tap on either used to hide the homescreen and leave a grey screen
-        with nothing left to press.  What leaves the homescreen is launching the
-        terminal from it, opening the app drawer -- which covers it -- and the lock
-        the power button raises.
+        with nothing left to press.  What leaves the homescreen is launching (or
+        switching to) the terminal from it, and the lock the power button raises;
+        the app drawer and Settings cover it and leave it where it is.
         """
         window = self._build()
         self._update_clock()
@@ -345,14 +357,20 @@ class Homescreen(Gtk.Application):
         util.spawn_dosh("notify", "toggle")
 
     def _on_settings(self, _button: Gtk.Button) -> None:
-        """Open the settings panel, and get out of its way.
+        """Open the settings panel.
 
         Spawned rather than called, like every other surface dosh owns: the panel
         is its own application (so a second `dosh settings` raises the running one
         instead of stacking another), and the homescreen must not block behind it.
+
+        Deliberately *not* followed by hiding the homescreen.  Settings is a
+        ``top``-layer surface like this one and the one mapped last is the one on
+        top, so it covers the homescreen on its own; hiding first would leave one
+        frame with nothing on screen and whatever window was underneath showing
+        through -- the flicker the owner saw.  (It also means the panel no longer
+        has to raise the homescreen again when it closes: it was never hidden.)
         """
         util.spawn_dosh("settings", "open")
-        self._hide_for_window()
 
     def _on_wifi(self, _button: Gtk.Button) -> None:
         tile = self.tiles["wifi"]
@@ -365,15 +383,15 @@ class Homescreen(Gtk.Application):
         self._run_async(backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result))
 
     def _on_apps(self, _button: Gtk.Button) -> None:
-        """Show the app drawer, and get out of its way.
+        """Show the app drawer.
 
-        The drawer is a full-screen surface anchored just below the bar, so the
-        homescreen behind it would only be visible for the instant before it is
-        covered.  Hiding it is also what makes the drawer's own close button mean
-        "back to the homescreen" rather than "back to a stack of two".
+        The drawer is a full-screen ``top``-layer surface anchored just below the
+        bar: it covers this screen by itself, and hiding the homescreen first was
+        only ever visible as the one frame between the two.  The drawer's close
+        button raises the homescreen anyway, so "back to the homescreen" still
+        means what it says.
         """
         util.spawn_dosh("apps", "open")
-        self._hide_for_window()
 
     def _hide_for_window(self) -> None:
         """Get out of the way of an ordinary window, and only of a window.
