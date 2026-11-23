@@ -283,5 +283,63 @@ class SessionTests(CliTestCase):
         )
 
 
+class CloseParsingTests(unittest.TestCase):
+    """`dosh apps close` and `dosh settings close` reach the close handlers."""
+
+    def test_apps_close_parses(self) -> None:
+        from dosh import cli
+
+        args = cli.build_parser().parse_args(["apps", "close"])
+        self.assertIs(args.handler, cli._cmd_apps_close)
+
+    def test_settings_close_parses(self) -> None:
+        from dosh import cli
+
+        args = cli.build_parser().parse_args(["settings", "close"])
+        self.assertIs(args.handler, cli._cmd_settings_close)
+
+
+class HomeClosesPanelsTests(unittest.TestCase):
+    """`dosh home` gets the panels out of the way, without starting any of them."""
+
+    def test_both_panels_are_asked_to_close(self) -> None:
+        from dosh import cli, homescreen
+
+        with mock.patch.object(cli, "_close_panel", return_value=True) as close:
+            with mock.patch.object(homescreen, "main", return_value=0):
+                self.assertEqual(cli._cmd_home(mock.Mock()), 0)
+        self.assertEqual(
+            [call.args for call in close.call_args_list],
+            [("io.dosh.Apps", "/io/dosh/Apps"), ("io.dosh.Settings", "/io/dosh/Settings")],
+        )
+
+    def test_the_close_action_is_activated_on_the_panels_own_path(self) -> None:
+        # The mechanism, pinned: an *action* on the primary instance.  A flag on
+        # the panel class, or `dosh apps open` again, both toggled the panel open.
+        from dosh import cli
+
+        connection = object()
+        with mock.patch.object(cli.backends, "bus", return_value=connection):
+            with mock.patch.object(cli.backends, "call", return_value=(True, None)) as call:
+                self.assertTrue(cli._close_panel("io.dosh.Apps", "/io/dosh/Apps"))
+        args = call.call_args.args
+        self.assertEqual(args[0], connection)
+        self.assertEqual(args[1:5], ("io.dosh.Apps", "/io/dosh/Apps", "org.gtk.Actions", "Activate"))
+        self.assertEqual(args[5].unpack(), ("close", [], {}))
+
+    def test_no_session_bus_is_not_an_error(self) -> None:
+        from dosh import cli
+
+        with mock.patch.object(cli.backends, "bus", return_value=None):
+            self.assertFalse(cli._close_panel("io.dosh.Apps", "/io/dosh/Apps"))
+
+    def test_a_panel_that_is_not_running_is_not_an_error(self) -> None:
+        from dosh import cli
+
+        with mock.patch.object(cli.backends, "bus", return_value=object()):
+            with mock.patch.object(cli.backends, "call", return_value=(False, "no owner")):
+                self.assertFalse(cli._close_panel("io.dosh.Settings", "/io/dosh/Settings"))
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

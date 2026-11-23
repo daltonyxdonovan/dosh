@@ -49,7 +49,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 from dosh import bluetooth, device, network, theme, util, widgets  # noqa: E402
 from dosh.homescreen import BAR_HEIGHT  # noqa: E402  (the panel starts below the bar)
@@ -458,6 +458,13 @@ class Settings(Gtk.Application):
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
         theme.install_css()
+        # `dosh home` gets the panel out of the way by activating this action; it
+        # must be an *action*, because activation is a D-Bus message and a flag on
+        # the client never reaches the instance that owns the window (see the same
+        # note in dosh/appdrawer.py).
+        action = Gio.SimpleAction.new("close", None)
+        action.connect("activate", lambda *_: self.hide())
+        self.add_action(action)
 
     def do_activate(self) -> None:
         """Raise the panel -- or drop it again, if it is already up."""
@@ -940,7 +947,7 @@ class Settings(Gtk.Application):
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """Entry point for ``dosh settings open``."""
+    """Entry point for ``dosh settings open`` (and ``dosh settings close``)."""
     import sys
 
     if theme.display_missing():

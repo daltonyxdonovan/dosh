@@ -268,16 +268,87 @@ def _cmd_bar(args: argparse.Namespace) -> int:
     return bar.run(argv=args.passthrough)
 
 
+#: dosh's full-screen panels: the D-Bus name each answers on, and the object path
+#: GApplication exports its actions at.  ``dosh home`` closes these before it shows
+#: the homescreen; see :func:`_cmd_home` for why that is one operation and not two.
+PANELS = (
+    ("io.dosh.Apps", "/io/dosh/Apps"),
+    ("io.dosh.Settings", "/io/dosh/Settings"),
+)
+
+
+def _close_panel(name: str, path: str) -> bool:
+    """Ask a running panel to close.  ``False`` when there was nothing to ask.
+
+    ``org.gtk.Actions.Activate`` on the application's own object path, which is how
+    a GApplication hands an action to its *primary* instance -- the one that owns
+    the window.  The action is ``close``, and it lives in dosh/appdrawer.py and
+    dosh/settings.py.
+
+    What this is *not*: a flag on the panel's class, or ``dosh apps open`` again.
+    Both were tried and both are wrong, and the reason is the same one: activation
+    is a D-Bus message, so state set in the client process stays in the client
+    process, and the running panel -- which toggles on activation -- opened itself
+    instead of closing.  That was a "home" button that opened a panel, found on the
+    phone after the tests had passed.
+
+    A name that is not owned fails here with ServiceUnknown and nothing is started
+    to be told to stop.
+    """
+    from gi.repository import GLib  # only the home path needs it
+
+    connection = backends.bus(backends.SESSION)
+    if connection is None:
+        return False
+    ok, _reply = backends.call(
+        connection,
+        name,
+        path,
+        "org.gtk.Actions",
+        "Activate",
+        GLib.Variant("(sava{sv})", ("close", [], {})),
+        None,
+    )
+    return bool(ok)
+
+
 def _cmd_home(args: argparse.Namespace) -> int:
+    """Show the homescreen -- and close any dosh panel that is in front of it.
+
+    The two are one operation because of how the flicker was fixed (see the rules
+    at the top of :mod:`dosh.homescreen`): the homescreen is *not* hidden for
+    Settings or the app drawer, so those are separate ``top``-layer surfaces
+    mapped above it, and presenting a window the compositor already has mapped
+    does not put it back on top.  Without this, the bar's home button -- and the
+    bottom handle -- would be a dead button whenever a panel was up.  Asking the
+    panel to close is that button working again, and it needs no new mechanism:
+    the panel is a GApplication and this is one of its own verbs.
+    """
     from dosh import homescreen
 
+    for name, path in PANELS:
+        _close_panel(name, path)
     return homescreen.main()
+
+
+def _cmd_apps_close(args: argparse.Namespace) -> int:
+    """Ask the app drawer to get out of the way (``dosh home`` does this for you)."""
+    name, path = PANELS[0]
+    _close_panel(name, path)
+    return EXIT_OK
 
 
 def _cmd_handle(args: argparse.Namespace) -> int:
     from dosh import handle
 
     return handle.main()
+
+
+def _cmd_settings_close(args: argparse.Namespace) -> int:
+    """Ask the settings panel to get out of the way (``dosh home`` does this for you)."""
+    name, path = PANELS[1]
+    _close_panel(name, path)
+    return EXIT_OK
 
 
 def _cmd_settings(args: argparse.Namespace) -> int:
@@ -1005,12 +1076,18 @@ def build_parser() -> argparse.ArgumentParser:
     apps_launch.add_argument("id")
     apps_launch.add_argument("--quiet", "-q", action="store_true", help="say nothing")
     apps_launch.set_defaults(handler=_cmd_apps_launch)
+    apps_close = apps_sub.add_parser("close", help="close the drawer (what `dosh home` runs)")
+    apps_close.set_defaults(handler=_cmd_apps_close)
 
     settings_parser = sub.add_parser("settings", help="settings: Wi-Fi, Bluetooth")
     settings_parser.set_defaults(handler=_cmd_settings)
     settings_sub = settings_parser.add_subparsers(dest="action", metavar="<action>")
     settings_open = settings_sub.add_parser("open", help="show the settings panel")
     settings_open.set_defaults(handler=_cmd_settings)
+    settings_close = settings_sub.add_parser(
+        "close", help="close the panel (what `dosh home` runs)"
+    )
+    settings_close.set_defaults(handler=_cmd_settings_close)
 
     session = sub.add_parser("session", help="run daemon + bar + homescreen together")
     session.add_argument("--no-bar", action="store_true")

@@ -32,7 +32,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
 from dosh import apps, theme, util, widgets  # noqa: E402
 from dosh.homescreen import BAR_HEIGHT  # noqa: E402  (the drawer starts below the bar)
@@ -140,6 +140,18 @@ class AppDrawer(Gtk.Application):
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
         theme.install_css()
+        # `dosh home` gets the drawer out of the way by activating this action.
+        #
+        # An action and not a flag on this class, and not `Quit` over D-Bus (which
+        # GApplication does not export): activation arrives as a D-Bus message, so
+        # a flag set by the *client* never reaches the primary instance that owns
+        # the window.  The first version of this ran `dosh apps close` as an
+        # ordinary activation, and the running drawer toggled itself back *open* --
+        # a "home" button that opened a panel.  An action is the one piece of code
+        # that runs on the instance that has the window.
+        action = Gio.SimpleAction.new("close", None)
+        action.connect("activate", lambda *_: self.hide())
+        self.add_action(action)
 
     def do_activate(self) -> None:
         """Raise the drawer -- or drop it again, if it is already up."""
