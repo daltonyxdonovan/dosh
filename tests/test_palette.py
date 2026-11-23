@@ -140,6 +140,11 @@ class StylesheetTests(unittest.TestCase):
             ".tile.off",
             ".clock",
             ".wordmark",
+            ".power-scrim",
+            ".power-card",
+            ".power-square",
+            ".power-title",
+            ".power-note",
         ):
             self.assertIn(selector, css)
 

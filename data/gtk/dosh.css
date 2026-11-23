@@ -627,3 +627,102 @@
   padding: 8px 14px;
 }
 
+/* -- the power modal (io.dosh.Power) ------------------------------------ */
+/* A hold of the power button in pu-screen raises this.  It is an OVERLAY layer, so it
+ * covers the bar and the homescreen; the scrim is what dims them and says "this is a
+ * modal, the desktop behind is not the thing to tap".  `@dosh_shadow` is the palette's
+ * one translucent entry and is the right colour for a scrim as well as for a shadow. */
+
+.power-window,
+.power-scrim {
+  background-color: @dosh_shadow;
+}
+
+.power-card {
+  /* The card is the phone's own shape: the same deep ground and rounded corner as the
+   * notification sheet, so the modal reads as dosh and not as a dialog from elsewhere.
+   * Margins rather than a fixed width, so it stays inside the panel at any scale. */
+  margin: 40px 22px;
+  padding: 14px 16px 18px 16px;
+  background-color: @dosh_aubergine_deep;
+  border: 2px solid @dosh_plum;
+  border-radius: 28px;
+}
+
+.power-header {
+  padding: 0 0 8px 4px;
+}
+
+.power-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.power-squares {
+  margin: 0;
+}
+
+/* One square: a big flat target with an icon and a word.  `background-image: none` is
+ * the GTK-specific trap dosh's stylesheet header records -- Adwaita paints buttons
+ * through it, so a plain background-color does nothing without this. */
+.power-square {
+  min-width: 96px;
+  min-height: 96px;
+  padding: 12px 6px;
+  background-image: none;
+  background-color: @dosh_aubergine_mid;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  color: @dosh_fg;
+}
+
+.power-square:hover {
+  background-color: @dosh_aubergine_soft;
+}
+
+.power-square:active {
+  background-color: @dosh_aubergine;
+}
+
+/* Reboot is the one that is usually meant, so it gets the live accent; power-off is
+ * destructive and gets the warning colour on its icon.  Orange is dosh's single
+ * accent and this is a deliberate second use of it, not a new colour. */
+.power-square.reboot {
+  border-color: @dosh_plum;
+}
+
+.power-square.poweroff .power-square-icon {
+  color: @dosh_orange;
+}
+
+.power-square-icon {
+  color: @dosh_fg_dim;
+}
+
+.power-square.reboot .power-square-icon {
+  color: @dosh_orange;
+}
+
+.power-square-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: @dosh_fg;
+}
+
+.power-square:disabled {
+  opacity: 0.5;
+}
+
+/* Where a failure is reported, and it is a plain line rather than a dialog: the
+ * bootloader square is expected to meet a permission wall on this image, and the
+ * reason has to be readable on the phone, in the modal, without a second surface. */
+.power-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: @dosh_fg_dim;
+  background-color: @dosh_aubergine_mid;
+  border-radius: 12px;
+}
+

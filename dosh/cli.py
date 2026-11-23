@@ -1,14 +1,18 @@
 """The dosh command line: one entry point for the whole shell.
 
 ``dosh <noun> <verb>`` only.  The nouns are the things dosh owns -- the
-notification server, the centre, the bar, the homescreen -- plus the four
-switches, so a compositor keybind is always one short command:
+notification server, the centre, the bar, the homescreen, the power modal -- plus
+the four switches, so a compositor keybind is always one short command:
 
     Super+Return  dosh terminal
     Super+L       dosh lock
     Super+K       dosh osk toggle
     Super+N       dosh notify toggle
     Super+Space   dosh home
+
+``dosh power`` has no keybind: the port opens the power modal on a *hold* of the
+power button (tools/screen-idle.py), and the subcommand exists so that path can be
+run, and demonstrated, by hand.
 """
 
 from __future__ import annotations
@@ -490,6 +494,19 @@ def _cmd_lock(args: argparse.Namespace) -> int:
     from dosh import lockscreen
 
     return lockscreen.main()
+
+
+def _cmd_power(args: argparse.Namespace) -> int:
+    """Open the power modal (reboot / power off / bootloader).
+
+    A GApplication, so a second invocation raises the running modal rather than
+    stacking a second one -- the same shape as ``dosh lock`` and ``dosh apps open``.
+    The port opens it on a *hold* of the power button (tools/screen-idle.py), and
+    running it by hand is how that path is exercised.
+    """
+    from dosh import power
+
+    return power.main()
 
 
 def _cmd_wifi(args: argparse.Namespace) -> int:
@@ -1021,6 +1038,15 @@ def build_parser() -> argparse.ArgumentParser:
         if name != "lock":
             entry.add_argument("action", nargs="?", default="status", choices=SWITCH_ACTIONS)
         entry.set_defaults(handler=handler)
+
+    # -- the power modal --------------------------------------------------
+    # Its own noun, not a switch: it takes no on/off, and the port opens it on a
+    # *hold* of the power button.  No keybind either -- a hold is not a chord, and
+    # `dosh power` by hand is how the modal is developed and demonstrated.
+    power_parser = sub.add_parser(
+        "power", help="open the power modal: reboot, power off, bootloader"
+    )
+    power_parser.set_defaults(handler=_cmd_power)
 
     # -- introspection ----------------------------------------------------
     status = sub.add_parser("status", help="what everything is doing")
