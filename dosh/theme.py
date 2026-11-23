@@ -176,6 +176,21 @@ def layer_shell_available() -> bool:
     return layer_shell_module() is not None
 
 
+def layer_enum(enum: Any, name: str) -> Any:
+    """A layer-shell enum member from a name a human would write.
+
+    Layer shell spells its third keyboard mode ``on-demand`` in every document it
+    ships, but the GObject enum member is ``ON_DEMAND``: upper-casing the first gives
+    ``ON-DEMAND``, ``getattr`` cannot find it, and the resulting ``AttributeError``
+    lands inside ``GApplication.do_activate`` -- where the symptom is not a traceback
+    on screen but a window that never appears.  That is a blank settings panel and
+    half an hour of looking at the wrong file, so the hyphen is normalised here, once,
+    for every layer-shell enum dosh passes.
+    """
+    compact = str(name).strip().upper().replace("-", "_")
+    return getattr(enum, compact)
+
+
 def configure_layer(
     window: Gtk.Window,
     *,
@@ -197,8 +212,8 @@ def configure_layer(
         return False
     module.init_for_window(window)
     module.set_namespace(window, namespace)
-    module.set_layer(window, getattr(module.Layer, layer.upper()))
-    module.set_keyboard_mode(window, getattr(module.KeyboardMode, keyboard_mode.upper()))
+    module.set_layer(window, layer_enum(module.Layer, layer))
+    module.set_keyboard_mode(window, layer_enum(module.KeyboardMode, keyboard_mode))
     wanted = set(anchors)
     for edge in ("top", "bottom", "left", "right"):
         module.set_anchor(window, getattr(module.Edge, edge.upper()), edge in wanted)
