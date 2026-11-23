@@ -12,7 +12,7 @@ import os
 import unittest
 from unittest import mock
 
-from dosh import backends, util
+from dosh import backends, focus, util
 
 ADAPTER = "/org/bluez/hci0"
 NM = "org.freedesktop.NetworkManager"
@@ -243,6 +243,43 @@ class TerminalTests(unittest.TestCase):
                     state = backends.launch_terminal()
         spawn.assert_called_once_with(["ptyxis"])
         self.assertTrue(state.present)
+
+
+class ShowTerminalTests(unittest.TestCase):
+    """Focus an open terminal, launch one only when there is nothing to focus."""
+
+    def test_an_open_terminal_is_focused_and_nothing_is_spawned(self) -> None:
+        found = focus.Focus(window=None, focused=True, detail="focused ptyxis")
+        with mock.patch.dict(os.environ, {"DOSH_TERMINAL": ""}):
+            with mock.patch.object(backends.focus, "focus", return_value=found) as ask:
+                with mock.patch.object(util, "spawn") as spawn:
+                    state = backends.show_terminal()
+        ask.assert_called_once_with("ptyxis")
+        spawn.assert_not_called()
+        self.assertTrue(state.present)
+        self.assertIn("already open", state.detail)
+
+    def test_no_window_launches_as_before(self) -> None:
+        # The whole fallback in one assertion: a compositor that cannot answer --
+        # or is not there at all -- must not stop the terminal from starting.
+        with mock.patch.dict(os.environ, {"DOSH_TERMINAL": ""}):
+            with mock.patch.object(backends.focus, "focus", return_value=focus.Focus()) as ask:
+                with mock.patch.object(backends.shutil, "which", return_value="/usr/bin/ptyxis"):
+                    with mock.patch.object(util, "spawn") as spawn:
+                        state = backends.show_terminal()
+        ask.assert_called_once_with("ptyxis")
+        spawn.assert_called_once_with(["ptyxis"])
+        self.assertTrue(state.present)
+
+    def test_a_command_argument_skips_the_search(self) -> None:
+        # `dosh terminal -- htop` asked for htop: focusing the open terminal
+        # instead would silently ignore the argument.
+        with mock.patch.dict(os.environ, {"DOSH_TERMINAL": ""}):
+            with mock.patch.object(backends.focus, "focus") as ask:
+                with mock.patch.object(backends.shutil, "which", return_value="/usr/bin/ptyxis"):
+                    with mock.patch.object(util, "spawn"):
+                        backends.show_terminal(["htop"])
+        ask.assert_not_called()
 
 
 class AllStatesTests(unittest.TestCase):

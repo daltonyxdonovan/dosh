@@ -3,9 +3,13 @@ locking, and the terminal.
 
 Everything talks D-Bus through Gio, so dosh does not need ``nmcli``,
 ``bluetoothctl`` or ``busctl`` to be installed (postmarketOS runs OpenRC, where
-``busctl`` may not even exist).  One deliberate exception: locking prefers
+``busctl`` may not even exist).  Two deliberate exceptions: locking prefers
 ``loginctl``, which is the one thing every session manager agrees on, and falls
-back to the ``org.freedesktop.login1`` session object.
+back to the ``org.freedesktop.login1`` session object; and :func:`show_terminal`
+asks the compositor -- through :mod:`dosh.focus`, which knows how -- whether the
+terminal is already open, because a second window is not a second terminal on a
+phone, it is a lost one.  That search is allowed to fail: when it does, the
+terminal is launched exactly as it always was.
 
 Every entry point returns a :class:`State`, so the UI can say "Unavailable"
 instead of lying, and ``dosh doctor`` can explain itself.
@@ -24,7 +28,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from dosh import util  # noqa: E402
+from dosh import focus, util  # noqa: E402
 
 SYSTEM = Gio.BusType.SYSTEM
 SESSION = Gio.BusType.SESSION
@@ -485,6 +489,28 @@ def launch_terminal(args: Sequence[str] = ()) -> State:
         return State("Terminal", False, None, "{0} is not installed".format(argv[0]))
     util.spawn(argv)
     return State("Terminal", True, True, " ".join(argv))
+
+
+def show_terminal(args: Sequence[str] = ()) -> State:
+    """Bring the terminal up: focus the open one, or launch one if there is none.
+
+    A phone has one screen, so a second terminal is a terminal that costs the first
+    one -- and on this port the windows are laid out for that screen, not stacked
+    over each other.  Looking for the running window is compositor-specific and
+    lives in :mod:`dosh.focus`, which falls back to "not found" when there is no
+    compositor to ask; *that* is why this always ends in :func:`launch_terminal`
+    when the search comes up empty.  Launching stays the one path that must never
+    break.
+
+    With a command to run the search is skipped: ``dosh terminal -- htop`` asks for
+    htop, and focusing the terminal the owner already has would silently ignore it.
+    """
+    argv = terminal_argv(args)
+    if not args:
+        found = focus.focus(argv[0])
+        if found.ok:
+            return State("Terminal", True, True, "already open: {0}".format(found.detail))
+    return launch_terminal(args)
 
 
 def all_states() -> Dict[str, State]:

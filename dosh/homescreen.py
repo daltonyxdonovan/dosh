@@ -317,17 +317,28 @@ class Homescreen(Gtk.Application):
     # -- actions ---------------------------------------------------------
 
     def _on_terminal(self, _button: Gtk.Button) -> None:
-        """Launch ptyxis and get out of its way."""
-        state = backends.launch_terminal()
-        if not state.present:
-            self.tiles["terminal"].set_subtitle(state.detail)
-            util.warn(state.detail)
-            return
+        """Give me the terminal -- the open one if there is one, else a new one.
+
+        ``backends.show_terminal`` does the looking (and says why it cannot when
+        there is no compositor to ask).  It runs off the main loop like every other
+        backend call: two ``hyprctl`` round trips are about 70 ms here and a tap
+        should not wait even for that, let alone for a compositor that has stopped
+        answering.
+        """
+        self._run_async(backends.show_terminal, self._terminal_ready)
+
+    def _terminal_ready(self, result: Any) -> bool:
+        if not isinstance(result, backends.State) or not result.present:
+            detail = result.detail if isinstance(result, backends.State) else str(result)
+            self.tiles["terminal"].set_subtitle(detail)
+            util.warn(detail)
+            return GLib.SOURCE_REMOVE
         if osk_with_terminal():
             # A terminal on a phone with no keyboard: raising the keyboard with it is
             # the difference between a terminal and a screenshot of one.
             util.spawn_dosh("osk", "on")
-        self._hide()
+        self._hide_for_window()
+        return GLib.SOURCE_REMOVE
 
     def _on_notifications(self, _button: Gtk.Button) -> None:
         """Ask the running panel to toggle itself (a sheet over this screen)."""
@@ -341,7 +352,7 @@ class Homescreen(Gtk.Application):
         instead of stacking another), and the homescreen must not block behind it.
         """
         util.spawn_dosh("settings", "open")
-        self._hide()
+        self._hide_for_window()
 
     def _on_wifi(self, _button: Gtk.Button) -> None:
         tile = self.tiles["wifi"]
@@ -362,9 +373,15 @@ class Homescreen(Gtk.Application):
         "back to the homescreen" rather than "back to a stack of two".
         """
         util.spawn_dosh("apps", "open")
-        self._hide()
+        self._hide_for_window()
 
-    def _hide(self) -> None:
+    def _hide_for_window(self) -> None:
+        """Get out of the way of an ordinary window, and only of a window.
+
+        A window is not a layer surface: it cannot be stacked above one, so a
+        terminal would come up *behind* the homescreen.  That is the reason this
+        exists -- not "the screen is changing".
+        """
         if self.window is not None:
             self.window.set_visible(False)
 
