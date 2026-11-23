@@ -176,11 +176,13 @@ are now encoded in the code:
   *before* the bar (`["notifyd", "home", "bar", "handle"]`). Started the other way
   round the bar is present, correct and invisible — measured, then fixed.
 * **An exclusive zone is not honoured between two surfaces in the same layer.**
-  The bar reserves 44px (`exclusive_zone = "auto"`), and Hyprland does not push the
-  homescreen out of it, so the homescreen reserves the same 44px itself
-  (`homescreen.BAR_HEIGHT`, with a test that fails if the bar's configured height
-  and that constant drift apart). The lock screen deliberately keeps *no* margin:
-  a curtain covers the bar too.
+  The bar reserves nothing on purpose (`"exclusive": false` in
+  `data/waybar/config.jsonc`: a window's rounded top corners have to sit *behind*
+  the bar, not below it), so the homescreen reserves the bar's height itself as its
+  top margin (`homescreen.BAR_HEIGHT` — 56, the same number the waybar config
+  carries, with a test that fails if the bar's configured height and that constant
+  drift apart). The lock screen deliberately keeps *no* margin: a curtain covers
+  the bar too.
 
 The shape is already there, which is why it was left out rather than half-done: a
 toast window built like the centre's (`theme.configure_layer` with

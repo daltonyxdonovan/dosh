@@ -16,6 +16,13 @@
   // the bar's lower edge instead of being swallowed by it; 56 gives the cutout
   // real headroom and still reads as a status strip, not a header.
   //
+  // Measured, not estimated: on the phone the cutout's lowest point is 93 device
+  // px below the top of the panel (device/shiba/display-panel.json in the port,
+  // the CameraCutout path), which is 46.5 logical px at this session's 2x scale.
+  // 44 logical (88 device) therefore stopped 4.7px short of the hole's bottom
+  // edge and 56 (112 device) clears it by ~19px -- and a screenshot of the
+  // running bar measures its ground at 110-112 device px, as it should be.
+  //
   // THIS NUMBER IS COPIED.  dosh/homescreen.py sets BAR_HEIGHT to the same value
   // (the homescreen is a second TOP-layer surface, and Hyprland will not push one
   // layer surface out of another's exclusive zone, so the homescreen reserves the
