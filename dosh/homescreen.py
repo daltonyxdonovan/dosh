@@ -311,13 +311,16 @@ class Homescreen(Gtk.Application):
             }
         )
         grid.attach(notifications, 0, 1, 1, 1)
-        grid.attach(apps_tile, 1, 1, 1, 1)
+        # The readout and the drawer swap rows: the counter takes the half tile
+        # beside Notifications, the drawer entry takes the full-width row the
+        # counter used to have.  The numbers still have to be readable, which is
+        # why traffic.summary() now renders "TX 3.7MB RX 12.4KB" -- eighteen
+        # columns or fewer -- instead of the twenty-two a full-width tile could
+        # afford.
+        grid.attach(traffic_tile, 1, 1, 1, 1)
         grid.attach(wifi, 0, 2, 1, 1)
         grid.attach(bluetooth, 1, 2, 1, 1)
-        # Full width, because the numbers are the point: "TX 12.4 MB  RX 88.1 MB"
-        # ellipsised to "TX 12.4 MB  RX..." in a half-width tile would be a readout
-        # that cannot be read.
-        grid.attach(traffic_tile, 0, 3, 2, 1)
+        grid.attach(apps_tile, 0, 3, 2, 1)
         return grid
 
     def _footer(self) -> Gtk.Box:

@@ -170,27 +170,83 @@ class HumanTests(unittest.TestCase):
 class SummaryTests(NetTreeTestCase):
     def test_the_line_is_tx_then_rx(self) -> None:
         write_counter(self.root, "usb0", rx=12697, tx=3879731)
-        self.assertEqual(
-            traffic.summary(net_dir=str(self.root)), "TX 3.7 MB  RX 12.4 KB"
-        )
+        self.assertEqual(traffic.summary(net_dir=str(self.root)), "TX 3.7MB RX 12KB")
 
     def test_it_sums_the_live_links(self) -> None:
         write_counter(self.root, "usb0", rx=1024, tx=1024)
         write_counter(self.root, "wlp1s0", rx=1024, tx=1024)
-        self.assertEqual(
-            traffic.summary(net_dir=str(self.root)), "TX 2.0 KB  RX 2.0 KB"
-        )
+        self.assertEqual(traffic.summary(net_dir=str(self.root)), "TX 2.0KB RX 2.0KB")
 
-    def test_it_is_ascii_and_short(self) -> None:
+    def test_it_is_ascii_and_fits_a_half_tile(self) -> None:
         # No arrows and no middle dot: the phone's fonts turn a missing glyph
-        # into a box, which is the whole reason for DOSH_BAR_ASCII=1.
-        write_counter(self.root, "usb0", rx=999 * 1024 ** 3, tx=999 * 1024 ** 3)
-        line = traffic.summary(net_dir=str(self.root))
-        self.assertTrue(line.isascii())
-        self.assertLessEqual(len(line), 28)
+        # into a box, which is the whole reason for DOSH_BAR_ASCII=1.  And the
+        # line now shares a row with the Notifications tile, so anything wider
+        # than LINE_COLUMNS is ellipsised -- which is what this pins.
+        cases = (
+            (999 * 1024 ** 3, 999 * 1024 ** 3),
+            (108_700_000, 7_300_000),
+            (812, 0),
+            (1024, 1023),
+            (0, 0),
+        )
+        for rx, tx in cases:
+            with self.subTest(rx=rx, tx=tx):
+                write_counter(self.root, "usb0", rx=rx, tx=tx)
+                line = traffic.summary(net_dir=str(self.root))
+                self.assertTrue(line.isascii())
+                self.assertLessEqual(len(line), traffic.LINE_COLUMNS)
 
     def test_an_empty_tree_says_zero(self) -> None:
-        self.assertEqual(traffic.summary(net_dir=str(self.root)), "TX 0 B  RX 0 B")
+        self.assertEqual(traffic.summary(net_dir=str(self.root)), "TX 0B RX 0B")
+
+
+class CompactHumanTests(unittest.TestCase):
+    """The half-tile spelling: no space before the unit, no tenth it cannot pay for."""
+
+    def test_bytes_have_no_decimal(self) -> None:
+        self.assertEqual(traffic.human_compact(0), "0B")
+        self.assertEqual(traffic.human_compact(812), "812B")
+        self.assertEqual(traffic.human_compact(-5), "0B")
+
+    def test_a_space_before_the_unit_is_the_one_thing_it_removes(self) -> None:
+        self.assertEqual(traffic.human_compact(1024), "1.0KB")
+        self.assertEqual(traffic.human(1024), "1.0 KB")
+
+    def test_the_tenth_survives_below_ten_of_a_unit(self) -> None:
+        self.assertEqual(traffic.human_compact(12697), "12KB")  # 12.4 KB
+        self.assertEqual(traffic.human_compact(3879731), "3.7MB")
+
+    def test_the_tenth_goes_at_ten_of_a_unit(self) -> None:
+        # 108.7 MB spelled with its tenth is eight columns; the half tile cannot
+        # pay for that, and "109MB" is five.
+        self.assertEqual(traffic.human_compact(108 * 1024 ** 2 + 734003), "109MB")
+
+    def test_it_still_moves_up_a_unit_when_the_number_would_be_four_digits(self) -> None:
+        self.assertEqual(traffic.human_compact(1024 ** 3 - 1), "1.0GB")
+
+    def test_no_realistic_figure_is_wider_than_five_columns(self) -> None:
+        sizes = (0, 1, 512, 1023, 1024, 12697, 1024 ** 2, 999 * 1024 ** 2, 1024 ** 3)
+        for size in sizes:
+            with self.subTest(size=size):
+                self.assertLessEqual(len(traffic.human_compact(size)), 5)
+
+    def test_half_a_tenth_rounds_up_without_a_float(self) -> None:
+        # 1342177280 bytes is 1.25 GB exactly; integer arithmetic rounds half up
+        # to 1.3 where a float through "{:.1f}" would round half to even.
+        self.assertEqual(traffic.human_compact(1342177280), "1.3GB")
+
+    def test_the_astronomical_case_keeps_its_magnitude(self) -> None:
+        # Not a phone's traffic, but the digits are exact because nothing on the
+        # way went through float().
+        self.assertEqual(traffic.human_compact(2 ** 64 - 1), "17179869184GB")
+
+
+class NoCountersTests(unittest.TestCase):
+    def test_the_tile_label_is_ascii_and_short(self) -> None:
+        # The tile is half width now: this is the label that goes on it, and the
+        # long explanation goes to the log instead.
+        self.assertTrue(traffic.NO_COUNTERS.isascii())
+        self.assertLessEqual(len(traffic.NO_COUNTERS), 12)
 
 
 class UnavailableReasonTests(unittest.TestCase):
