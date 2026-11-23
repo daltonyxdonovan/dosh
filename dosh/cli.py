@@ -276,6 +276,50 @@ def _cmd_handle(args: argparse.Namespace) -> int:
     return handle.main()
 
 
+def _cmd_apps_list(args: argparse.Namespace) -> int:
+    """Everything installed, as the drawer would show it.
+
+    The same discovery the drawer runs, on the command line, because on a phone
+    the fastest way to find out whether an app is *there* should not be to open a
+    GUI and squint at it.
+    """
+    from dataclasses import asdict
+
+    from dosh import apps
+
+    found = apps.discover()
+    if getattr(args, "json", False):
+        print(json.dumps([asdict(app) for app in found], indent=1))
+        return EXIT_OK
+    if not found:
+        print("nothing found in {0}".format(", ".join(str(path) for path in apps.desktop_dirs())))
+        return EXIT_OK
+    for app in found:
+        print("{0:<30.30}  {1}".format(app.name, app.id))
+    return EXIT_OK
+
+
+def _cmd_apps_open(args: argparse.Namespace) -> int:
+    from dosh import appdrawer
+
+    return appdrawer.main()
+
+
+def _cmd_apps_launch(args: argparse.Namespace) -> int:
+    from dosh import apps
+
+    app = apps.find(args.id)
+    if app is None:
+        util.die("no application matching {0!r} (try `dosh apps list`)".format(args.id))
+    try:
+        apps.launch(app)
+    except OSError as error:
+        util.die("{0} could not be started: {1}".format(app.name, error))
+    if not args.quiet:
+        print("started {0}".format(app.name))
+    return EXIT_OK
+
+
 def session_children(
     *,
     daemon: bool = True,
@@ -921,6 +965,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     handle = sub.add_parser("handle", help="the bottom handle: swipe up to go home")
     handle.set_defaults(handler=_cmd_handle)
+
+    apps_parser = sub.add_parser("apps", help="the app drawer: everything installed")
+    apps_parser.add_argument("--json", action="store_true", help="machine-readable output")
+    apps_sub = apps_parser.add_subparsers(dest="action", metavar="<action>")
+    # The bare `dosh apps` lists, so the parent parser carries the flags its
+    # default handler reads -- the same shape `dosh notify` uses.
+    apps_parser.set_defaults(handler=_cmd_apps_list)
+    apps_open = apps_sub.add_parser("open", help="show the app drawer")
+    apps_open.set_defaults(handler=_cmd_apps_open)
+    apps_list = apps_sub.add_parser("list", help="list installed applications (default)")
+    apps_list.add_argument("--json", action="store_true", help="machine-readable output")
+    apps_list.set_defaults(handler=_cmd_apps_list)
+    apps_launch = apps_sub.add_parser("launch", help="start one, by id or by name")
+    apps_launch.add_argument("id")
+    apps_launch.add_argument("--quiet", "-q", action="store_true", help="say nothing")
+    apps_launch.set_defaults(handler=_cmd_apps_launch)
 
     session = sub.add_parser("session", help="run daemon + bar + homescreen together")
     session.add_argument("--no-bar", action="store_true")

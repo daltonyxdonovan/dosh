@@ -1,9 +1,20 @@
-"""The homescreen: a clock, a terminal, and five switches.
+"""The homescreen: a clock, a terminal, the switches, and the app drawer.
 
-Bare on purpose.  dosh exists to get you into ptyxis and to let you lock the
-phone, raise the keyboard, and kill the radios without a launcher.  Everything
-here is one tap, thumb-sized, and reads its state from the real backend rather
-than from a saved preference.
+Bare on purpose.  dosh exists to get you into ptyxis, to raise the keyboard, to kill
+the radios, and to reach everything else through one drawer -- not through a menu
+hierarchy.  Everything here is one tap, thumb-sized, and reads its state from the
+real backend rather than from a saved preference.
+
+Two things that used to be here and are deliberately not:
+
+* **A Lock tile.**  The power button locks the session (``tools/power-key.py``
+  watches the input device for ``KEY_POWER`` and calls ``loginctl lock-sessions``,
+  which is what logind's own ``HandlePowerKey=lock`` cannot do while a session
+  inhibits the key), so a tile for it was a second way to do what the hardware
+  already does.
+* **A second way to launch things.**  The drawer is one tile, not a grid of
+  favourites; a favourite is a thing you maintain, and the point of the drawer is
+  that it needs no maintenance at all.
 
 Backend reads and toggles run on worker threads and apply their result on the
 main loop: a D-Bus call that stalls should never make a tap feel dead.
@@ -34,7 +45,7 @@ LAYER_NAMESPACE = "dosh-homescreen"
 #: does not push one out of the other's exclusive zone -- so the homescreen simply
 #: starts below the bar (measured: with no margin the bar was there and invisible).
 #: Keep this equal to ``height`` in ``data/waybar/config.jsonc``.
-BAR_HEIGHT = 44
+BAR_HEIGHT = 56
 
 
 def osk_with_terminal() -> bool:
@@ -98,7 +109,7 @@ class Tile(Gtk.Button):
         self._subtitle.set_label(text)
 
     def set_off(self, off: bool) -> None:
-        """Dim the tile: used for radios that are off and for lock."""
+        """Dim the tile: used for radios that are off, and for an empty drawer."""
         if off:
             self.add_css_class("off")
         else:
@@ -140,7 +151,8 @@ class Homescreen(Gtk.Application):
         the bar's home button and the bottom handle both mean *go home*, so a
         second tap on either used to hide the homescreen and leave a grey screen
         with nothing left to press.  What leaves the homescreen is launching the
-        terminal from it -- and the lock screen, which covers it.
+        terminal from it, opening the app drawer -- which covers it -- and the lock
+        the power button raises.
         """
         window = self._build()
         self._update_clock()
@@ -214,7 +226,10 @@ class Homescreen(Gtk.Application):
         terminal = Tile(
             ("terminal",),
             "Terminal",
-            subtitle="ptyxis",
+            # The resolved terminal, not the literal "ptyxis": DOSH_TERMINAL is a
+            # supported override, and a tile that names the wrong program is worse
+            # than one that names none.
+            subtitle=backends.terminal_argv()[0],
             hero=True,
             css_classes=("terminal",),
             on_click=self._on_terminal,
@@ -233,12 +248,11 @@ class Homescreen(Gtk.Application):
         bluetooth = Tile(
             ("bluetooth", "bluetooth_off"), "Bluetooth", subtitle="", on_click=self._on_bluetooth
         )
-        lock = Tile(
-            ("lock",),
-            "Lock",
-            subtitle="swipe up to open",
-            css_classes=("quiet",),
-            on_click=self._on_lock,
+        apps_tile = Tile(
+            ("apps",),
+            "Apps",
+            subtitle="",
+            on_click=self._on_apps,
         )
         self.tiles.update(
             {
@@ -246,14 +260,14 @@ class Homescreen(Gtk.Application):
                 "keyboard": keyboard,
                 "wifi": wifi,
                 "bluetooth": bluetooth,
-                "lock": lock,
+                "apps": apps_tile,
             }
         )
         grid.attach(notifications, 0, 1, 1, 1)
         grid.attach(keyboard, 1, 1, 1, 1)
         grid.attach(wifi, 0, 2, 1, 1)
         grid.attach(bluetooth, 1, 2, 1, 1)
-        grid.attach(lock, 0, 3, 2, 1)
+        grid.attach(apps_tile, 0, 3, 2, 1)
         return grid
 
     def _footer(self) -> Gtk.Box:
@@ -296,15 +310,16 @@ class Homescreen(Gtk.Application):
         tile.set_subtitle("\u2026")
         self._run_async(backends.Bluetooth.toggle, lambda result: self._apply("bluetooth", result))
 
-    def _on_lock(self, _button: Gtk.Button) -> None:
-        """Raise the lock screen.
+    def _on_apps(self, _button: Gtk.Button) -> None:
+        """Show the app drawer, and get out of its way.
 
-        Spawned rather than called: the curtain is its own application (so a
-        second ``dosh lock`` drops it again instead of stacking another one), and
-        the homescreen must not block behind a window that is deliberately
-        waiting for a thumb.
+        The drawer is a full-screen surface anchored just below the bar, so the
+        homescreen behind it would only be visible for the instant before it is
+        covered.  Hiding it is also what makes the drawer's own close button mean
+        "back to the homescreen" rather than "back to a stack of two".
         """
-        util.spawn_dosh("lock")
+        util.spawn_dosh("apps", "open")
+        self._hide()
 
     def _hide(self) -> None:
         if self.window is not None:

@@ -47,6 +47,7 @@ ICONS: Dict[str, Tuple[str, ...]] = {
     "close": ("window-close-symbolic", "window-close"),
     "clear": ("user-trash-symbolic", "edit-clear-all-symbolic"),
     "home": ("user-home-symbolic", "go-home-symbolic"),
+    "apps": ("view-app-grid-symbolic", "application-x-executable-symbolic"),
     "power": ("system-shutdown-symbolic", "system-log-out-symbolic"),
 }
 

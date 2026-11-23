@@ -33,15 +33,22 @@ window#waybar.hidden {
   opacity: 0.2;
 }
 
-/* The clock: the only thing on the left, and it should look deliberate. */
+/* The clock: the only thing on the left, and it should look deliberate.
+ *
+ * The bar is full-bleed (margin 0 on every side) and the panel's corners are
+ * rounded, so the outer edge of each end module sits inside the corner radius.
+ * The outer side therefore gets the bigger gap -- 26px, where 14px ran the "0"
+ * of the time up into the curve.  The inner side keeps the smaller gap. */
 #clock {
-  padding: 0 14px;
+  padding: 0 14px 0 26px;
   color: #f6eef3;
   font-weight: 600;
 }
 
+/* The battery is the last module on the right, so *its* outer edge is the right
+ * one: same 26px corner clearance there, and the inner (left) side stays small. */
 #battery {
-  padding: 0 14px 0 8px;
+  padding: 0 26px 0 8px;
   color: #c2a3b6;
 }
 
@@ -113,7 +120,7 @@ window#waybar.hidden {
 tooltip {
   background: #2c001e;
   border: 1px solid #8d4c78;
-  border-radius: 12px;
+  border-radius: 16px;
 }
 
 tooltip label {

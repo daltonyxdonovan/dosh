@@ -345,3 +345,67 @@
   color: @dosh_fg_faint;
 }
 
+/* The app drawer.  It is a full-screen surface on the bar's layer, anchored below
+ * the bar itself, so it reads as the phone's own screen and not as a dialog -- and
+ * the bar stays usable while it is open. */
+.apps-window {
+  background: @dosh_aubergine_deep;
+}
+
+.apps {
+  /* The corners are the panel's, and the drawer is edge to edge: nothing rounds
+   * these, the phone does. */
+  background: @dosh_aubergine_deep;
+}
+
+.apps-header {
+  /* 26px, matching the clock's outer padding in the bar: the header sits directly
+   * under the clock and the two should read as one column. */
+  padding: 14px 14px 10px 26px;
+}
+
+.apps-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.apps-body {
+  padding: 0 14px;
+}
+
+/* The grid itself: FlowBox, homogeneous, four columns on a phone. */
+.apps-grid {
+  margin: 0;
+}
+
+.app-cell {
+  /* A cell is a button, so it has to be told not to look like one.  Padding is
+   * vertical because the grid's columns already carry the horizontal spacing. */
+  padding: 12px 4px;
+  border-radius: 18px;
+  background: transparent;
+}
+
+.app-cell:hover {
+  background: @dosh_aubergine_mid;
+}
+
+.app-cell:active {
+  background: @dosh_aubergine_soft;
+}
+
+.app-icon {
+  color: @dosh_fg;
+}
+
+.app-cell:active .app-icon,
+.app-cell:hover .app-icon {
+  color: @dosh_fg;
+}
+
+.app-name {
+  font-size: 11px;
+  color: @dosh_fg_dim;
+}
+

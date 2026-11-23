@@ -3,26 +3,34 @@
 A bare mobile shell for a phone that is really a terminal.
 
 phosh is a GNOME session wearing a phone costume. dosh is the opposite: it owns
-exactly six things and refuses to grow.
+exactly seven things and refuses to grow.
 
-1. **A top bar** — waybar, 44px, deep Ubuntu aubergine.
+1. **A top bar** — waybar, 56px, deep Ubuntu aubergine. Tall enough to cover the
+   camera punch-hole, with the clock and the battery held clear of the panel's
+   rounded corners.
 2. **A pill in that bar** that opens the notification centre, where you can
    **pin** a notification (it stays, and never expires) or **dismiss** it.
 3. **A notification server**, because something has to be
    `org.freedesktop.Notifications`, and it should be the thing drawing the pill.
-4. **A homescreen** whose entire job is: launch ptyxis, lock the phone, toggle
-   squeekboard, and show Wi-Fi and Bluetooth.
-5. **A lock screen** — the clock, the date, and *swipe up to open*. A curtain,
+4. **A homescreen** whose entire job is: launch ptyxis, raise the keyboard, open
+   the app drawer, and show Wi-Fi and Bluetooth.
+5. **An app drawer** — every application on the machine, as a grid of icons,
+   discovered from the desktop entries each time it opens. It is the one thing
+   dosh added after deciding it did not need a launcher: a phone whose shell is six
+   tiles makes an installed program an invisible program, and the fix for that is a
+   drawer, not a folder of favourites.
+6. **A lock screen** — the clock, the date, and *swipe up to open*. A curtain,
    not a password box: the phone it was written on has no keyboard, and one that
    asks for a password it cannot receive is a brick with a clock on it.
    `$DOSH_LOCK_COMMAND` hands the job to a real session locker when you want one.
-6. **A handle** in the bottom edge — a pill you can see, a swipe up and a tap,
+   Nothing on the homescreen raises it — **the power button does** (see below).
+7. **A handle** in the bottom edge — a pill you can see, a swipe up and a tap,
    both of which show the homescreen. It is the one gesture that keeps a
    full-screen terminal from being a one-way door.
 
-No launcher, no window switcher, no settings app, no dock, no widgets. On a
-Pixel 8 running a wlroots compositor (Hyprland, sway, labwc, dwl), that is
-enough to live in a terminal with a shell that stays out of the way.
+No window switcher, no settings app, no dock, no widgets. On a Pixel 8 running a
+wlroots compositor (Hyprland, sway, labwc, dwl), that is enough to live in a
+terminal with a shell that stays out of the way.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -35,7 +43,7 @@ enough to live in a terminal with a shell that stays out of the way.
 │  └────────────────────────────────────────┘  │
 │  [ 🔔 Notifications ]  [ ⌨ Keyboard        ]  │
 │  [ 📶 Wi-Fi   On    ]  [ ᛒ Bluetooth   On  ]  │
-│  [ Lock                                    ]  │
+│  [ ▦ Apps                                  ]  │
 │  dosh                                        │
 └──────────────────────────────────────────────┘
 ```
@@ -122,8 +130,11 @@ server is willing to be replaced — dosh always is).
 | homescreen | Notifications | `dosh notify toggle` |
 | homescreen | Keyboard | `dosh osk toggle` |
 | homescreen | Wi-Fi / Bluetooth | `dosh wifi toggle` / `dosh bluetooth toggle` |
-| homescreen | Lock | `dosh lock` |
+| homescreen | Apps | `dosh apps open` |
+| drawer | an icon | `dosh apps launch <id>` |
+| drawer | the ✕ | `dosh home` |
 | anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
+| — | **the power button** | locks the session (via `pu-power-key` on the port; see below) |
 
 A phone has no keyboard, but a USB or Bluetooth one is a rescue shell when the
 on-screen keyboard is the thing that broke, so the compositor snippets also bind:
@@ -141,6 +152,9 @@ dosh notifyd [--replace] [--timeout MS] [--verbose]   # the notification server
 dosh notify {list,count,watch,toggle,clear,add,pin,unpin,dismiss}
 dosh bar [-- waybar args]                            # waybar with the dosh config
 dosh home                                            # show the homescreen
+dosh apps [list] [--json]                            # what is installed (the drawer's data)
+dosh apps open                                       # the app drawer
+dosh apps launch ID                                  # start one, by id or by name
 dosh handle                                          # the bottom handle (swipe up to go home)
 dosh session [--no-bar] [--no-homescreen] [--no-handle] [--no-daemon]
 dosh terminal [-- command]                           # ptyxis
@@ -203,7 +217,7 @@ toasts would take.
 python3 -m unittest discover -s tests -t .
 ```
 
-178 tests, about ten seconds. No display, no compositor and no session bus
+225 tests, about thirteen seconds. No display, no compositor and no session bus
 required: the one test that needs a bus (`tests/test_daemon.py`) starts its own
 with `dbus-run-session`, and skips itself when that or `notify-send` is missing.
 
@@ -229,7 +243,10 @@ In rough order of how likely it is to be missed:
   modem a tile.
 * **Volume and brightness.** Both are one `wpctl`/`brightnessctl` call; neither
   is on the homescreen because the terminal is where you fix that.
-* **App switching.** Deliberately left to the compositor. dosh is not a WM.
+* **App switching.** Deliberately left to the compositor. dosh is not a WM. The
+  drawer *launches*; moving between what is already running is still the
+  compositor's business, and a task switcher is the feature most likely to be
+  added next for exactly that reason.
 * **A real lock.** `dosh lock` raises dosh's own curtain (a swipe opens the
   phone); it is not a security boundary and does not ask for a password. Point
   `DOSH_LOCK_COMMAND` at `swaylock -f`, `gtklock` or your locker of choice for a
@@ -245,7 +262,9 @@ dosh/                    the package
   store.py               the notification store (stdlib only, flock-guarded)
   notifyd.py             the org.freedesktop.Notifications server
   panel.py               the notification centre
-  homescreen.py          clock, terminal, switches
+  homescreen.py          clock, terminal, switches, and the drawer's tile
+  appdrawer.py           the app drawer: a grid of everything installed
+  apps.py                desktop-entry discovery and launching (stdlib only)
   lockscreen.py          the curtain: clock, date, swipe up to open
   handle.py              the bottom pill: swipe up or tap to go home
   bar.py                 the pill's data, and waybar config rendering
