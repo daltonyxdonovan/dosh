@@ -45,7 +45,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from dosh import backends, theme, traffic, util, widgets  # noqa: E402
+from dosh import backends, network, theme, traffic, util, widgets  # noqa: E402
 from dosh.backends import State  # noqa: E402
 from dosh.store import Store  # noqa: E402
 
@@ -71,6 +71,12 @@ def osk_with_terminal() -> bool:
 
 #: How often the clock and the switch states are re-read while visible.
 TICK_SECONDS = 5
+
+#: How long the connected network's name is trusted before asking ``nmcli`` again.
+#: Measured on the phone: ``nmcli -t ... device wifi list`` is an *active scan* and
+#: took 3.5 s, so asking on every tick would have the radio scanning continuously
+#: and the Wi-Fi tile lagging everything else on the screen by three seconds.
+SSID_SECONDS = 30
 
 CLOCK_FORMAT = "%H:%M"
 DATE_FORMAT = "%A %-d %B"
@@ -149,6 +155,9 @@ class Homescreen(Gtk.Application):
         self.tiles: dict = {}
         self._tick_source = 0
         self._busy = False
+        # The connected network's name, and when it was last read: see _read_ssid.
+        self._current_ssid = ""
+        self._ssid_at = 0.0
 
     # -- application lifecycle -------------------------------------------
 
@@ -424,7 +433,7 @@ class Homescreen(Gtk.Application):
         tile = self.tiles.get(name)
         if tile is not None:
             if isinstance(result, State):
-                tile.apply_state(result)
+                self._show_state(name, result)
             else:
                 tile.set_subtitle("unavailable")
                 util.warn("{0} toggle failed: {1}".format(name, result))
@@ -432,8 +441,47 @@ class Homescreen(Gtk.Application):
             self._update_badge()
         return GLib.SOURCE_REMOVE
 
+    def _show_state(self, name: str, state: State) -> None:
+        """Put one backend's state on its tile, with the one tile-specific twist."""
+        tile = self.tiles.get(name)
+        if tile is None:
+            return
+        tile.apply_state(state)
+        if name == "wifi" and state.known and state.enabled and self._current_ssid:
+            # A connected phone's Wi-Fi tile names the network.  "On" is already
+            # visible from the icon and the dimming; the name is the thing nobody
+            # can work out by looking.  With no name -- radio off, not associated,
+            # or nmcli not answering -- apply_state's On/Off stands, so a failed
+            # lookup can never leave the tile blank.
+            tile.set_subtitle(self._current_ssid)
+
+    def _read_ssid(self, wifi: Optional[State]) -> str:
+        """The connected network's name, asked at most once per ``SSID_SECONDS``.
+
+        Runs on the refresh worker thread, never on the main loop.  ``nmcli``'s
+        scan is the expensive part of that call (3.5 s measured on this phone), so
+        the answer is cached and a radio that is off is not asked at all -- there
+        is no network to name, and the cache is dropped so that turning Wi-Fi back
+        on reads the name again instead of showing yesterday's.
+        """
+        if wifi is None or not wifi.known or not wifi.enabled:
+            self._ssid_at = 0.0
+            self._current_ssid = ""
+            return ""
+        now = time.monotonic()
+        if self._ssid_at and now - self._ssid_at < SSID_SECONDS:
+            return self._current_ssid
+        try:
+            ssid = network.current()
+        except Exception as error:  # a name is never worth taking the shell down
+            util.warn("wifi: {0}".format(error))
+            ssid = ""
+        self._current_ssid = ssid
+        self._ssid_at = time.monotonic()
+        return ssid
+
     def _refresh(self) -> None:
-        """Re-read the switches and the badge, off the main loop."""
+        """Re-read the switches, the counters and the badge, off the main loop."""
         if self._busy:
             return
         self._busy = True
@@ -441,25 +489,29 @@ class Homescreen(Gtk.Application):
         def work() -> dict:
             # The counters are read here rather than on the main loop for the same
             # reason the D-Bus calls are: this runs every TICK_SECONDS, and a
-            # sysfs read that stalls must not stall a tap.
+            # sysfs read that stalls must not stall a tap.  The SSID rides along
+            # for the same reason, and costs nothing but a cache lookup most ticks.
             try:
                 counters = traffic.summary()
             except Exception as error:  # a stat is never worth taking the shell down
                 counters = traffic.unavailable_reason()
                 util.warn("traffic: {0}".format(error))
+            states = backends.all_states()
             return {
-                "states": backends.all_states(),
+                "states": states,
                 "badge": self.store.badge(),
                 "counters": counters,
+                "ssid": self._read_ssid(states.get("wifi")),
             }
 
         def done(result: Any) -> bool:
             self._busy = False
             if isinstance(result, dict):
+                # The name is stored before the states are applied: _show_state
+                # reads it, and a fresh name with a stale tile is a lie for a tick.
+                self._current_ssid = result["ssid"]
                 for name, state in result["states"].items():
-                    tile = self.tiles.get(name)
-                    if tile is not None:
-                        tile.apply_state(state)
+                    self._show_state(name, state)
                 self._set_badge(result["badge"])
                 self._set_traffic(result["counters"])
             return GLib.SOURCE_REMOVE

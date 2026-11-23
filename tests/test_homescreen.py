@@ -12,7 +12,66 @@ import os
 import unittest
 from unittest import mock
 
-from dosh import homescreen, theme
+from dosh import backends, homescreen, theme
+
+
+class SsidRefreshTests(unittest.TestCase):
+    """The Wi-Fi tile's name: read on the worker, cached, and never fatal."""
+
+    def home(self) -> homescreen.Homescreen:
+        # A Homescreen with no GApplication in it: _read_ssid touches two fields
+        # and one backend, and building the real thing needs a display.
+        return homescreen.Homescreen.__new__(homescreen.Homescreen)
+
+    def test_the_ssid_is_only_read_while_the_radio_is_on(self) -> None:
+        home = self.home()
+        home._current_ssid = "old network"
+        home._ssid_at = 12345.0
+        with mock.patch.object(homescreen.network, "current") as current:
+            self.assertEqual(home._read_ssid(backends.State("Wi-Fi", True, False)), "")
+        current.assert_not_called()
+        self.assertEqual(home._current_ssid, "")
+        self.assertEqual(home._ssid_at, 0.0)
+
+    def test_a_read_name_is_cached_and_shown(self) -> None:
+        home = self.home()
+        home._current_ssid = ""
+        home._ssid_at = 0.0
+        on = backends.State("Wi-Fi", True, True)
+        with mock.patch.object(
+            homescreen.network, "current", return_value="JohnsonHouse"
+        ) as current:
+            self.assertEqual(home._read_ssid(on), "JohnsonHouse")
+            self.assertEqual(home._read_ssid(on), "JohnsonHouse")
+        self.assertEqual(current.call_count, 1)
+
+    def test_the_cache_expires(self) -> None:
+        home = self.home()
+        home._current_ssid = ""
+        home._ssid_at = 0.0
+        on = backends.State("Wi-Fi", True, True)
+        with mock.patch.object(homescreen.network, "current", return_value="one"):
+            home._read_ssid(on)
+        home._ssid_at -= homescreen.SSID_SECONDS + 1
+        with mock.patch.object(homescreen.network, "current", return_value="two") as current:
+            self.assertEqual(home._read_ssid(on), "two")
+        self.assertEqual(current.call_count, 1)
+
+    def test_a_failure_names_nothing_and_never_raises(self) -> None:
+        home = self.home()
+        home._current_ssid = "stale"
+        home._ssid_at = 0.0
+        with mock.patch.object(homescreen.network, "current", side_effect=OSError("boom")):
+            self.assertEqual(home._read_ssid(backends.State("Wi-Fi", True, True)), "")
+        self.assertEqual(home._current_ssid, "")
+
+    def test_a_radio_that_cannot_say_names_nothing(self) -> None:
+        home = self.home()
+        home._current_ssid = "stale"
+        home._ssid_at = 5.0
+        with mock.patch.object(homescreen.network, "current") as current:
+            self.assertEqual(home._read_ssid(backends.State("Wi-Fi", True, None)), "")
+        current.assert_not_called()
 
 
 class OskWithTerminalTests(unittest.TestCase):
