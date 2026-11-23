@@ -131,6 +131,58 @@ class SummaryTests(unittest.TestCase):
         self.assertTrue(100 <= settings.SLIDER_SETTLE_MS <= 250)
 
 
+class SliderEchoTests(unittest.TestCase):
+    """The rule that stops a refresher undoing a finger's choice.
+
+    It is a class of its own, and it is tested without a display at all, because
+    this is where the "the slider does not work" defect lives: a refresh reads the
+    whole phone (an `nmcli` scan, then a `bluetoothctl` listing), so the brightness
+    it carries is seconds old when it lands -- and if it lands over a finger that
+    has chosen its own value since, the knob springs back and the panel is one
+    value while the slider says another.
+    """
+
+    def test_an_idle_read_may_paint(self) -> None:
+        echo = settings.SliderEcho()
+        self.assertTrue(echo.may_paint(echo.reading()))
+
+    def test_nothing_paints_while_the_finger_is_dragging(self) -> None:
+        echo = settings.SliderEcho()
+        echo.changed()
+        self.assertFalse(echo.may_paint(echo.reading()))
+
+    def test_a_read_from_before_the_finger_moved_is_refused(self) -> None:
+        echo = settings.SliderEcho()
+        stale = echo.reading()        # a refresh starts; the scan takes seconds
+        echo.changed()                # the finger takes the slider somewhere
+        echo.applied()                # the finger lets go; the backend is asked
+        self.assertFalse(echo.may_paint(stale))
+        self.assertFalse(echo.may_paint(stale), "a refused read must stay refused")
+
+    def test_the_read_back_after_an_apply_may_paint(self) -> None:
+        echo = settings.SliderEcho()
+        echo.changed()
+        echo.applied()
+        # This is the slider's own confirmation of what it just wrote: it began
+        # after the apply, so it is the one read allowed to move the knob.
+        self.assertTrue(echo.may_paint(echo.reading()))
+
+    def test_each_apply_moves_the_stamp_on(self) -> None:
+        echo = settings.SliderEcho()
+        first = echo.reading()
+        echo.changed()
+        echo.applied()
+        self.assertNotEqual(first, echo.reading())
+
+    def test_a_gesture_that_never_settles_still_stops_a_paint(self) -> None:
+        # A finger held still is a drag with no value-changed for a while; without
+        # the dragging flag a refresh landing in that pause would move the knob out
+        # from under it and the next movement would jump.
+        echo = settings.SliderEcho()
+        echo.changed()
+        self.assertFalse(echo.may_paint(echo.reading()))
+
+
 class PageTests(unittest.TestCase):
     """The main page's table: five entries, in the order they are drawn."""
 

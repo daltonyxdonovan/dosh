@@ -347,6 +347,51 @@ def set_subtitle(button: Gtk.Widget, text: str) -> None:
 SLIDER_SETTLE_MS = 180
 
 
+class SliderEcho:
+    """Whether a number the backend reported may be painted onto a slider.
+
+    The trap, and it is the one that looks like "the slider does not work": a
+    refresh reads the whole phone in one go, and `nmcli`'s scan and
+    `bluetoothctl`'s listing are seconds of that -- so the brightness it carries
+    can be seconds old by the time it lands, straight over a finger that has since
+    chosen its own value and had it written.  The knob springs back to where it
+    was, and the next drag starts from the wrong number.
+
+    So a value is painted only when both of these hold:
+
+    * no drag is in flight -- the number the finger will settle on has not been
+      sent yet, so anything arriving now is history; and
+    * the read that produced it began *after* the last apply (``reading`` hands out
+      a stamp; ``applied`` moves it on) -- a stamp that no longer matches means the
+      finger changed the value while that read was in flight.
+
+    Clock-free on purpose: it counts applies rather than measuring sleeps, so the
+    rule is exact, the tests are exact, and the behaviour does not depend on how
+    fast the phone happens to be.
+    """
+
+    def __init__(self) -> None:
+        self._stamp = 0
+        self._dragging = False
+
+    def changed(self) -> None:
+        """The scale moved: a settle is scheduled, so nothing may be painted yet."""
+        self._dragging = True
+
+    def applied(self) -> None:
+        """The finger let go and the backend has been asked: a new generation."""
+        self._dragging = False
+        self._stamp += 1
+
+    def reading(self) -> int:
+        """The stamp a read starting now belongs to, to hand back to the slider."""
+        return self._stamp
+
+    def may_paint(self, stamp: int) -> bool:
+        """Whether a value from a read stamped ``stamp`` may be shown."""
+        return not self._dragging and stamp == self._stamp
+
+
 class Slider(Gtk.Box):
     """A 0..100 slider that asks the backend once, when the finger stops.
 
@@ -355,6 +400,12 @@ class Slider(Gtk.Box):
     backlight write per pixel, which is a flicker you can see.  So a change only
     *schedules* the apply, and the next change cancels the schedule: the backend
     hears the value you let go on.
+
+    What may be *shown* is the slider's own decision, not its caller's:
+    :class:`SliderEcho` owns that rule, because one control with a refresher and a
+    gesture has one failure mode, and both sliders here have it.  A caller that
+    reads the backend calls :meth:`reading` *before* starting the read and hands
+    the stamp back with the value; a read whose stamp has moved on is refused.
     """
 
     def __init__(self, title: str, *, on_set: Callable[[int], None]) -> None:
@@ -370,35 +421,44 @@ class Slider(Gtk.Box):
         self._on_set = on_set
         self._wanted = 0
         self._pending = 0
+        self._echo = SliderEcho()
         self.scale.connect("value-changed", self._on_value_changed)
+
+    def reading(self) -> int:
+        """The stamp to hand back to :meth:`set_value` for a read starting now."""
+        return self._echo.reading()
 
     def _on_value_changed(self, _scale: Gtk.Range) -> None:
         self._wanted = int(round(self.scale.get_value()))
+        self._echo.changed()
         if self._pending:
             GLib.source_remove(self._pending)
         self._pending = GLib.timeout_add(SLIDER_SETTLE_MS, self._settle)
 
     def _settle(self) -> bool:
         self._pending = 0
+        self._echo.applied()
         self._on_set(self._wanted)
         return GLib.SOURCE_REMOVE
 
-    def set_value(self, value: Optional[int]) -> None:
+    def set_value(self, value: Optional[int], *, stamp: int) -> bool:
         """Show the backend's number without re-triggering the handler.
 
-        And without clobbering a change already in flight: a read that started before
-        the finger moved lands *after* it, and letting that stale echo cancel the
-        pending apply is a slider that quietly reverts the value you just chose.
+        Returns whether it was shown, because the caller must not say what was
+        refused: a summary reading ``12%`` next to a panel at ``40%`` is the same
+        lie in a smaller font, and a stale ``None`` must not disable a slider that
+        is working perfectly well.
         """
+        if not self._echo.may_paint(stamp):
+            return False
         if value is None:
             self.scale.set_sensitive(False)
-            return
+            return True
         self.scale.set_sensitive(True)
-        if self._pending:
-            return
         self.scale.handler_block_by_func(self._on_value_changed)
         self.scale.set_value(float(int(value)))
         self.scale.handler_unblock_by_func(self._on_value_changed)
+        return True
 
 
 class Toggle(Gtk.Switch):
@@ -694,9 +754,18 @@ class Settings(Gtk.Application):
                 "about": device.about(),
             }
 
-        self._run_async(work, self._apply)
+        # Stamped *now*, before the first backend call: this read is seconds long (an
+        # `nmcli` scan, then a `bluetoothctl` listing), and a value read at the start
+        # of it is old by the time it lands.  A stamp that no longer matches means the
+        # finger chose a value in between, and this answer is history -- see
+        # SliderEcho, and the note in tests/test_settings.py that keeps it honest.
+        stamps = (
+            self.volume_slider.reading() if self.volume_slider else 0,
+            self.brightness_slider.reading() if self.brightness_slider else 0,
+        )
+        self._run_async(work, lambda result: self._apply(result, *stamps))
 
-    def _apply(self, result: Any) -> bool:
+    def _apply(self, result: Any, sound_stamp: int, display_stamp: int) -> bool:
         self._busy = False
         if not isinstance(result, dict):
             for section in (self.wifi_section, self.bt_section):
@@ -716,17 +785,21 @@ class Settings(Gtk.Application):
             if result["bt_on"] is False:
                 self.bt_section.message("Bluetooth is off")
         self._show_summaries(result)
-        self._show_sound(result.get("volume"), result.get("muted"))
-        self._show_display(result.get("brightness"))
+        self._show_sound(result.get("volume"), result.get("muted"), sound_stamp)
+        self._show_display(result.get("brightness"), display_stamp)
         self._show_about(result.get("about") or [])
         return GLib.SOURCE_REMOVE
 
     def _show_summaries(self, data: dict) -> None:
-        """Say what the main page's entries are now, from one read of the phone."""
+        """Say what the main page's entries are now, from one read of the phone.
+
+        Only the entries this one read is the whole answer for.  Sound and Display
+        are *not* here: their subtitles belong to their sliders, which refuse a
+        stale number outright, and setting them here as well is how the main page
+        would end up saying ``85%`` about a panel the finger has taken to ``20%``.
+        """
         self.set_summary("network", network_summary(data.get("wifi_on"), data.get("wifi")))
         self.set_summary("bluetooth", bluetooth_summary(data.get("bt_on"), data.get("devices")))
-        self.set_summary("sound", volume_summary(data.get("volume"), data.get("muted")))
-        self.set_summary("display", brightness_summary(data.get("brightness")))
         self.set_summary("about", about_model(data.get("about")))
 
     def set_summary(self, page: str, text: str) -> None:
@@ -735,16 +808,19 @@ class Settings(Gtk.Application):
         if button is not None:
             set_subtitle(button, text)
 
-    def _show_sound(self, level: Optional[int], muted: Optional[bool]) -> None:
+    def _show_sound(self, level: Optional[int], muted: Optional[bool], stamp: int) -> None:
+        painted = True
         if self.volume_slider is not None:
-            self.volume_slider.set_value(level)
-        if self.mute_switch is not None:
-            self.mute_switch.set_state(muted)
-        self.set_summary("sound", volume_summary(level, muted))
+            painted = self.volume_slider.set_value(level, stamp=stamp)
+        if painted:
+            if self.mute_switch is not None:
+                self.mute_switch.set_state(muted)
+            self.set_summary("sound", volume_summary(level, muted))
 
-    def _show_display(self, level: Optional[int]) -> None:
+    def _show_display(self, level: Optional[int], stamp: int) -> None:
         if self.brightness_slider is not None:
-            self.brightness_slider.set_value(level)
+            if not self.brightness_slider.set_value(level, stamp=stamp):
+                return
         self.set_summary("display", brightness_summary(level))
 
     def _show_about(self, facts) -> None:
@@ -890,21 +966,24 @@ class Settings(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def _read_sound(self) -> None:
+        stamp = self.volume_slider.reading() if self.volume_slider else 0
+
         def work() -> dict:
             return {"volume": device.volume(), "muted": device.muted()}
 
-        self._run_async(work, self._after_sound)
+        self._run_async(work, lambda result: self._after_sound(result, stamp))
 
-    def _after_sound(self, result: Any) -> bool:
+    def _after_sound(self, result: Any, stamp: int) -> bool:
         if isinstance(result, dict):
-            self._show_sound(result.get("volume"), result.get("muted"))
+            self._show_sound(result.get("volume"), result.get("muted"), stamp)
         return GLib.SOURCE_REMOVE
 
     def _read_brightness(self) -> None:
-        self._run_async(device.brightness, self._after_brightness)
+        stamp = self.brightness_slider.reading() if self.brightness_slider else 0
+        self._run_async(device.brightness, lambda result: self._after_brightness(result, stamp))
 
-    def _after_brightness(self, result: Any) -> bool:
-        self._show_display(result if isinstance(result, int) else None)
+    def _after_brightness(self, result: Any, stamp: int) -> bool:
+        self._show_display(result if isinstance(result, int) else None, stamp)
         return GLib.SOURCE_REMOVE
 
     def _after(self, section: Optional[Section], result: Any, *, refresh: bool = False) -> bool:
