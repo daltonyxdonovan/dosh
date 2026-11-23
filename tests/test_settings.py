@@ -1,17 +1,18 @@
 """The settings panel's own decisions, and the seam under them.
 
-The panel is built against ``dosh.network`` and ``dosh.bluetooth``, which are written
-separately from it.  Everything here is either a pure function the panel uses to say
-what a network *is*, or a check that the two halves still agree on the shape of the
-data passing between them -- the field names are the contract, and a rename on one
-side is a panel that raises on a tap.
+The panel is built against ``dosh.network``, ``dosh.bluetooth`` and ``dosh.device``,
+which are written separately from it.  Everything here is either a pure function the
+panel uses to say what a network *is* (or what the main page's entry should say at a
+glance, which is the same kind of string), or a check that the two halves still agree
+on the shape of the data passing between them -- the field names are the contract, and
+a rename on one side is a panel that raises on a tap.
 """
 
 from __future__ import annotations
 
 import unittest
 
-from dosh import bluetooth, network, settings, traffic
+from dosh import bluetooth, device, network, settings, traffic
 
 
 class AccessPoint:
@@ -64,6 +65,89 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(settings.device_label(bluetooth.Device("AA:BB", "Buds", True, True)), "connected")
         self.assertEqual(settings.device_label(bluetooth.Device("AA:BB", "Buds", True, False)), "paired")
         self.assertEqual(settings.device_label(bluetooth.Device("AA:BB", "Buds")), "known")
+
+
+class SummaryTests(unittest.TestCase):
+    """The main page's subtitles: strings, because a display is not a test.
+
+    Each one is what an entry says at a glance, and the whole point of moving the
+    lists behind the entries is that this line carries the state.
+    """
+
+    def test_a_radio_on_counts_what_is_in_range(self) -> None:
+        self.assertEqual(
+            settings.network_summary(True, [AccessPoint(), AccessPoint()]),
+            "Wi-Fi on \u00b7 2 networks",
+        )
+
+    def test_one_network_is_not_networks(self) -> None:
+        self.assertEqual(
+            settings.network_summary(True, [AccessPoint()]), "Wi-Fi on \u00b7 1 network"
+        )
+
+    def test_an_off_radio_says_off_and_not_a_count(self) -> None:
+        self.assertEqual(settings.network_summary(False, [AccessPoint()]), "Wi-Fi off")
+
+    def test_a_radio_on_with_nothing_in_range_is_not_connected(self) -> None:
+        # Not "Wi-Fi on, 0 networks": that reads like a bug in the summary rather
+        # than a fact about the phone.
+        self.assertEqual(settings.network_summary(True, []), "not connected")
+        self.assertEqual(settings.network_summary(None, None), "not connected")
+
+    def test_bluetooth_counts_devices(self) -> None:
+        self.assertEqual(settings.bluetooth_summary(True, [1, 2]), "on \u00b7 2 devices")
+        self.assertEqual(settings.bluetooth_summary(True, [1]), "on \u00b7 1 device")
+        self.assertEqual(settings.bluetooth_summary(False, [1]), "off")
+
+    def test_an_unreadable_bluetooth_radio_says_nothing_rather_than_off(self) -> None:
+        self.assertEqual(settings.bluetooth_summary(None, []), "")
+
+    def test_sound_is_the_number_or_the_word(self) -> None:
+        self.assertEqual(settings.volume_summary(42, False), "42%")
+        self.assertEqual(settings.volume_summary(42, True), "muted")
+        self.assertEqual(settings.volume_summary(None, False), "")
+
+    def test_a_mute_with_no_reading_still_says_muted(self) -> None:
+        self.assertEqual(settings.volume_summary(None, True), "muted")
+
+    def test_display_is_a_percentage(self) -> None:
+        self.assertEqual(settings.brightness_summary(33), "33%")
+        self.assertEqual(settings.brightness_summary(None), "")
+
+    def test_about_reads_the_device_row_by_name(self) -> None:
+        facts = [("System", "Ubuntu 24.04"), ("Device", "Pixel 8"), ("Kernel", "6.6")]
+        self.assertEqual(settings.about_model(facts), "Pixel 8")
+
+    def test_about_that_does_not_mention_the_device_is_empty(self) -> None:
+        self.assertEqual(settings.about_model([("Kernel", "6.6")]), "")
+        self.assertEqual(settings.about_model([]), "")
+
+    def test_about_model_accepts_what_device_about_really_returns(self) -> None:
+        self.assertIsInstance(settings.about_model(device.about()), str)
+
+    def test_a_slider_settles_within_a_quarter_of_a_second(self) -> None:
+        # The debounce is the difference between one backend call per drag and one
+        # per pixel of it; this is the window in which a drag becomes two calls.
+        self.assertTrue(100 <= settings.SLIDER_SETTLE_MS <= 250)
+
+
+class PageTests(unittest.TestCase):
+    """The main page's table: five entries, in the order they are drawn."""
+
+    def test_the_main_page_lists_the_five_things_in_order(self) -> None:
+        self.assertEqual(
+            [page for page, _title in settings.ENTRIES],
+            ["network", "bluetooth", "sound", "display", "about"],
+        )
+
+    def test_every_entry_has_a_heading_and_the_main_page_says_settings(self) -> None:
+        for page, title in settings.ENTRIES:
+            self.assertEqual(settings.PAGE_TITLES[page], title)
+        self.assertEqual(settings.PAGE_TITLES[settings.PAGE_MAIN], "Settings")
+
+    def test_no_entry_opens_the_page_you_are_already_on(self) -> None:
+        for page, _title in settings.ENTRIES:
+            self.assertNotEqual(page, settings.PAGE_MAIN)
 
 
 class ContractTests(unittest.TestCase):

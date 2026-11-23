@@ -507,6 +507,76 @@
   color: @dosh_fg_dim;
 }
 
+/* The main page's entries: the same row as everywhere else, told apart by being
+ * tappable and taller -- a row that opens something wants a thumb, and five of them
+ * are the whole first page. */
+.settings-entry {
+  min-height: 26px;
+}
+
+/* The way back out of a sub-page.  The word and the chevron together are the
+ * affordance: one chevron alone in the corner of a phone panel reads as decoration,
+ * and a Back that is not obviously a button is a panel you are stuck inside. */
+.settings-back {
+  min-height: 38px;
+  margin-right: 2px;
+  padding: 0 10px;
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  border-radius: 999px;
+  color: @dosh_orange;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-back:hover {
+  background-color: @dosh_aubergine_soft;
+}
+
+.settings-back:active {
+  background-color: @dosh_aubergine;
+}
+
+/* A slider's title and the mute row's: the same weight the section titles use, so a
+ * control page reads as the same panel rather than a new application. */
+.settings-slider-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @dosh_fg;
+}
+
+/* The scale itself.  Both `fill` (GTK4's node name) and `highlight` (the older one)
+ * are styled because a trough dosh has not painted is a trough in Adwaita blue --
+ * a colour from outside the palette, which is the one thing this file may not have. */
+.settings-scale trough {
+  min-height: 8px;
+  border-radius: 999px;
+  background-color: @dosh_aubergine_deep;
+  background-image: none;
+}
+
+.settings-scale trough fill,
+.settings-scale trough highlight {
+  border-radius: 999px;
+  background-color: @dosh_orange;
+  background-image: none;
+}
+
+.settings-scale slider {
+  min-width: 22px;
+  min-height: 22px;
+  border: none;
+  border-radius: 999px;
+  background-color: @dosh_fg;
+  background-image: none;
+}
+
+.settings-scale value {
+  color: @dosh_fg_dim;
+  font-size: 12px;
+}
+
 /* The password sheet: the one place dosh asks you to type anything, and therefore the
  * one place it draws a text field.  It sits *above* the lists rather than over them,
  * because the network you are typing for is the thing you want to keep looking at. */
