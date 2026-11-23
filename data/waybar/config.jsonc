@@ -1,35 +1,41 @@
 // dosh: the top bar.
 //
 // @DOSH@ is replaced with an absolute command when the bar starts, so nothing
-// here depends on dosh being on $PATH.  Geometry is for a phone: 56px tall and
+// here depends on dosh being on $PATH.  Geometry is for a phone: 62px tall and
 // thumb-sized targets, nothing else.
 {
   "layer": "top",
   "position": "top",
 
-  // The bar's height, in logical px.  56, up from 44.
+  // The bar's height, in logical px.  62, up from 56 (which was up from 44).
   //
   // The Pixel 8's panel is 1080x2400 at ~420dpi -- a device pixel ratio near
   // 2.625, i.e. only ~411x914 logical px of screen -- and the camera punch-hole
   // is centred at the very top, exactly where this bar paints.  At 44 the bar
   // stopped just below the cutout and its ring, so the hole read as sitting on
-  // the bar's lower edge instead of being swallowed by it; 56 gives the cutout
-  // real headroom and still reads as a status strip, not a header.
+  // the bar's lower edge instead of being swallowed by it.
   //
   // Measured, not estimated: on the phone the cutout's lowest point is 93 device
   // px below the top of the panel (device/shiba/display-panel.json in the port,
   // the CameraCutout path), which is 46.5 logical px at this session's 2x scale.
   // 44 logical (88 device) therefore stopped 4.7px short of the hole's bottom
-  // edge and 56 (112 device) clears it by ~19px -- and a screenshot of the
-  // running bar measures its ground at 110-112 device px, as it should be.
+  // edge and 56 (112 device) cleared it by ~19px -- a screenshot of the running
+  // bar measures its ground at 110-112 device px, as it should be.
+  //
+  // So the arithmetic says 56 was already enough, and 62 is the phone's owner
+  // looking at the glass: at 56 the hole's lower edge sits ~9.5 logical px above
+  // the bar's bottom edge, which reads as the cutout crowding the bar rather than
+  // as the bar owning the top of the screen.  62 leaves ~15.5px of ground below
+  // the hole.  This is a taste number, and deliberately the only kind of number in
+  // here that is: everything else is a measurement.
   //
   // THIS NUMBER IS COPIED.  dosh/homescreen.py sets BAR_HEIGHT to the same value
   // (the homescreen is a second TOP-layer surface, and Hyprland will not push one
   // layer surface out of another's exclusive zone, so the homescreen reserves the
   // bar's height itself).  The two MUST stay equal: tests/test_bar.py fails the
   // moment the constant and this config drift apart.
-  "height": 56,
-  // Do NOT reserve the 56px.  A phone has no title bars, so a window's top edge is
+  "height": 62,
+  // Do NOT reserve the 62px.  A phone has no title bars, so a window's top edge is
   // the top of the screen; with the bar reserving space the window starts *below* it
   // and its rounded top corners leave a dead triangle at each side that shows the
   // compositor's background (the "very thick borders" problem, upside down).  Letting

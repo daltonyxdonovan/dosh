@@ -409,3 +409,151 @@
   color: @dosh_fg_dim;
 }
 
+/* The homescreen's header row: the clock, and the way into Settings.  The clock
+ * block keeps its own padding; the button only needs to sit off the edges -- the
+ * right margin is generous because the panel's corner is round. */
+.home-header {
+  padding: 0;
+}
+
+.home-header .ghost {
+  margin: 10px 20px 0 0;
+}
+
+/* The traffic tile is a readout: its numbers are the content, so they get the
+ * brighter weight that a subtitle does not normally earn. */
+.tile.traffic .tile-subtitle {
+  font-size: 12px;
+  color: @dosh_fg_dim;
+}
+
+/* The settings panel (io.dosh.Settings): the half a homescreen of switches cannot
+ * be.  Same ground and same edge-to-edge shape as the drawer, because it is the same
+ * kind of thing -- a full-screen surface below the bar. */
+.settings-window,
+.settings {
+  background: @dosh_aubergine_deep;
+}
+
+.settings-header {
+  padding: 14px 14px 10px 26px;
+}
+
+.settings-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.settings-body {
+  padding: 0 14px 20px 14px;
+}
+
+/* A section is a card: Wi-Fi and Bluetooth are the two things here, and separating
+ * them by shape rather than by a tab bar keeps both reachable in one scroll. */
+.settings-section {
+  padding: 12px 12px 14px 12px;
+  border-radius: 18px;
+  background: @dosh_aubergine_mid;
+}
+
+.settings-section-head {
+  padding: 0 2px 6px 2px;
+}
+
+.settings-section-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.settings-note {
+  font-size: 11px;
+  color: @dosh_fg_faint;
+  padding: 2px 2px 6px 2px;
+}
+
+/* A row is a button, so it has to be told not to look like one -- and it keeps a
+ * visible border, unlike the tiles, because these are the only tappable things on
+ * this surface and they are small. */
+.settings-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: @dosh_aubergine;
+}
+
+.settings-row:hover {
+  background: @dosh_aubergine_soft;
+}
+
+.settings-row:active {
+  background: @dosh_plum;
+}
+
+/* The network you are actually on, and the device you are actually using: orange is
+ * dosh's "this is live" colour, and it is the one thing on this screen that matters. */
+.settings-row.connected {
+  border: 1px solid @dosh_orange;
+}
+
+.settings-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @dosh_fg;
+}
+
+.settings-row-detail {
+  font-size: 11px;
+  color: @dosh_fg_dim;
+}
+
+/* The password sheet: the one place dosh asks you to type anything, and therefore the
+ * one place it draws a text field.  It sits *above* the lists rather than over them,
+ * because the network you are typing for is the thing you want to keep looking at. */
+.password-sheet {
+  padding: 12px 16px 14px 26px;
+  background: @dosh_aubergine;
+  border-bottom: 1px solid @dosh_plum;
+}
+
+.password-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @dosh_fg;
+}
+
+.password-entry {
+  font-size: 15px;
+  color: @dosh_fg;
+  background: @dosh_aubergine_deep;
+  border: 1px solid @dosh_plum;
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-height: 34px;
+}
+
+.password-entry:focus {
+  border: 1px solid @dosh_orange;
+}
+
+.password-go {
+  font-size: 14px;
+  font-weight: 600;
+  color: @dosh_fg;
+  background: @dosh_aubergine_mid;
+  border: 1px solid @dosh_plum;
+  border-radius: 10px;
+  padding: 8px 18px;
+}
+
+.password-go:hover {
+  background: @dosh_aubergine_soft;
+}
+
+.password-cancel {
+  font-size: 14px;
+  color: @dosh_fg_dim;
+  background: transparent;
+  padding: 8px 14px;
+}
+

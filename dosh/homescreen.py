@@ -33,7 +33,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from dosh import backends, theme, util, widgets  # noqa: E402
+from dosh import backends, theme, traffic, util, widgets  # noqa: E402
 from dosh.backends import State  # noqa: E402
 from dosh.store import Store  # noqa: E402
 
@@ -45,7 +45,7 @@ LAYER_NAMESPACE = "dosh-homescreen"
 #: does not push one out of the other's exclusive zone -- so the homescreen simply
 #: starts below the bar (measured: with no margin the bar was there and invisible).
 #: Keep this equal to ``height`` in ``data/waybar/config.jsonc``.
-BAR_HEIGHT = 56
+BAR_HEIGHT = 62
 
 
 def osk_with_terminal() -> bool:
@@ -195,7 +195,7 @@ class Homescreen(Gtk.Application):
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.add_css_class("homescreen")
-        root.append(self._clock_block())
+        root.append(self._header())
         root.append(self._tile_grid())
         root.append(self._footer())
         window.set_child(root)
@@ -204,6 +204,30 @@ class Homescreen(Gtk.Application):
             self._tick_source = GLib.timeout_add_seconds(TICK_SECONDS, self._on_tick)
         self.window = window
         return window
+
+    def _header(self) -> Gtk.Box:
+        """The clock, and the way into Settings.
+
+        Settings is deliberately *not* a tile.  The tiles are the things you reach
+        for constantly -- a terminal, the radios, the drawer -- and a settings panel
+        is the one you visit when something is wrong, which is exactly the button
+        that belongs in a corner.  Top right of the homescreen, above everything
+        else that lives here, so it is findable without being in the way.
+        """
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header.add_css_class("home-header")
+        clock = self._clock_block()
+        clock.set_hexpand(True)
+        header.append(clock)
+        header.append(
+            widgets.icon_button(
+                "settings",
+                size=26,
+                tooltip="Settings: Wi-Fi, Bluetooth",
+                on_click=self._on_settings,
+            )
+        )
+        return header
 
     def _clock_block(self) -> Gtk.Box:
         block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -243,7 +267,6 @@ class Homescreen(Gtk.Application):
             subtitle="",
             on_click=self._on_notifications,
         )
-        keyboard = Tile(("keyboard",), "Keyboard", subtitle="", on_click=self._on_keyboard)
         wifi = Tile(("wifi", "wifi_off"), "Wi-Fi", subtitle="", on_click=self._on_wifi)
         bluetooth = Tile(
             ("bluetooth", "bluetooth_off"), "Bluetooth", subtitle="", on_click=self._on_bluetooth
@@ -254,20 +277,35 @@ class Homescreen(Gtk.Application):
             subtitle="",
             on_click=self._on_apps,
         )
+        # The Keyboard tile used to live here, and it was a button for a gesture
+        # the bar already owns: the bar carries a keyboard toggle that works with a
+        # terminal in front, which is where you actually want one, so the tile was
+        # a second way to do the one thing on the screen that had two.  In its place:
+        # the traffic counters, which nothing else shows.
+        traffic_tile = Tile(
+            ("traffic",),
+            "Traffic",
+            subtitle="",
+            css_classes=("quiet", "traffic"),
+            on_click=self._on_settings,
+        )
         self.tiles.update(
             {
                 "notifications": notifications,
-                "keyboard": keyboard,
                 "wifi": wifi,
                 "bluetooth": bluetooth,
                 "apps": apps_tile,
+                "traffic": traffic_tile,
             }
         )
         grid.attach(notifications, 0, 1, 1, 1)
-        grid.attach(keyboard, 1, 1, 1, 1)
+        grid.attach(apps_tile, 1, 1, 1, 1)
         grid.attach(wifi, 0, 2, 1, 1)
         grid.attach(bluetooth, 1, 2, 1, 1)
-        grid.attach(apps_tile, 0, 3, 2, 1)
+        # Full width, because the numbers are the point: "TX 12.4 MB  RX 88.1 MB"
+        # ellipsised to "TX 12.4 MB  RX..." in a half-width tile would be a readout
+        # that cannot be read.
+        grid.attach(traffic_tile, 0, 3, 2, 1)
         return grid
 
     def _footer(self) -> Gtk.Box:
@@ -295,10 +333,15 @@ class Homescreen(Gtk.Application):
         """Ask the running panel to toggle itself (a sheet over this screen)."""
         util.spawn_dosh("notify", "toggle")
 
-    def _on_keyboard(self, _button: Gtk.Button) -> None:
-        tile = self.tiles["keyboard"]
-        tile.set_subtitle("\u2026")
-        self._run_async(backends.Osk.toggle, lambda result: self._apply("keyboard", result))
+    def _on_settings(self, _button: Gtk.Button) -> None:
+        """Open the settings panel, and get out of its way.
+
+        Spawned rather than called, like every other surface dosh owns: the panel
+        is its own application (so a second `dosh settings` raises the running one
+        instead of stacking another), and the homescreen must not block behind it.
+        """
+        util.spawn_dosh("settings", "open")
+        self._hide()
 
     def _on_wifi(self, _button: Gtk.Button) -> None:
         tile = self.tiles["wifi"]
@@ -358,7 +401,19 @@ class Homescreen(Gtk.Application):
         self._busy = True
 
         def work() -> dict:
-            return {"states": backends.all_states(), "badge": self.store.badge()}
+            # The counters are read here rather than on the main loop for the same
+            # reason the D-Bus calls are: this runs every TICK_SECONDS, and a
+            # sysfs read that stalls must not stall a tap.
+            try:
+                counters = traffic.summary()
+            except Exception as error:  # a stat is never worth taking the shell down
+                counters = traffic.unavailable_reason()
+                util.warn("traffic: {0}".format(error))
+            return {
+                "states": backends.all_states(),
+                "badge": self.store.badge(),
+                "counters": counters,
+            }
 
         def done(result: Any) -> bool:
             self._busy = False
@@ -368,6 +423,7 @@ class Homescreen(Gtk.Application):
                     if tile is not None:
                         tile.apply_state(state)
                 self._set_badge(result["badge"])
+                self._set_traffic(result["counters"])
             return GLib.SOURCE_REMOVE
 
         def runner() -> None:
@@ -387,6 +443,16 @@ class Homescreen(Gtk.Application):
         if tile is not None:
             tile.set_subtitle("none" if not count else "{0} waiting".format(count))
             tile.set_off(not count)
+
+    def _set_traffic(self, text: str) -> None:
+        """Show the counters.
+
+        Never dimmed, unlike a radio that is off: traffic is a reading rather than a
+        switch, and greying out a number says something it does not mean.
+        """
+        tile = self.tiles.get("traffic")
+        if tile is not None:
+            tile.set_subtitle(text)
 
     def _update_clock(self) -> None:
         now = time.localtime()

@@ -276,6 +276,13 @@ def _cmd_handle(args: argparse.Namespace) -> int:
     return handle.main()
 
 
+def _cmd_settings(args: argparse.Namespace) -> int:
+    """Open the settings panel (Wi-Fi networks, Bluetooth devices)."""
+    from dosh import settings
+
+    return settings.main()
+
+
 def _cmd_apps_list(args: argparse.Namespace) -> int:
     """Everything installed, as the drawer would show it.
 
@@ -981,6 +988,12 @@ def build_parser() -> argparse.ArgumentParser:
     apps_launch.add_argument("id")
     apps_launch.add_argument("--quiet", "-q", action="store_true", help="say nothing")
     apps_launch.set_defaults(handler=_cmd_apps_launch)
+
+    settings_parser = sub.add_parser("settings", help="settings: Wi-Fi, Bluetooth")
+    settings_parser.set_defaults(handler=_cmd_settings)
+    settings_sub = settings_parser.add_subparsers(dest="action", metavar="<action>")
+    settings_open = settings_sub.add_parser("open", help="show the settings panel")
+    settings_open.set_defaults(handler=_cmd_settings)
 
     session = sub.add_parser("session", help="run daemon + bar + homescreen together")
     session.add_argument("--no-bar", action="store_true")
