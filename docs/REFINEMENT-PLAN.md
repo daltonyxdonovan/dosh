@@ -415,9 +415,46 @@ Still open, and honestly:
   it instant, and is the obvious next step if it is missed.
 * **The light palette is unseen.**  Its contrast is checked (WCAG AA, both schemes) but
   nobody has looked at it on the phone.
-* **Everything on this page is unverified at runtime**: there is still no compositor here,
-  so the animations, the blur, the overlay layer rules and the lighter palette have been
-  reasoned about and tested, not watched.
+## The gesture pass
+
+Android's gesture navigation, in four commits:
+
+1. **`dosh/gestures.py`** -- the four movements as pure functions, with every threshold in
+   one table: `should_go_home`, `should_open_switcher`, `held_after_swipe` (recents),
+   `should_quick_switch`, and `inward`/`should_go_back` (shared by both edges).  The
+   numbers are a *system*, so they live together, and they are pure, so they are tested
+   with no display.
+2. **`dosh/handle.py` became the gesture edges** -- three thin `TOP`-layer strips in one
+   application: the bottom bar, and one down each side.  Recents is now a real **hold** (a
+   timer armed on `drag-begin`, asking only "has the finger travelled?" when it fires),
+   with keep-going still there beside it; the sideways **quick switch** is checked before
+   the upward home on release, because the more specific gesture wins.
+3. **`dosh back` and `dosh switch last`** -- back leaves the topmost dosh surface, and
+   otherwise asks the compositor to press Escape in the focused window; the quick switch
+   asks Hyprland for `focuscurrentorlast` rather than keeping a second stack of dosh's own.
+   `focus.send_key` and `focus.previous` are the two new primitives.
+4. Docs, and `Super+Backspace` in both compositor snippets.
+
+Deliberately *not* here:
+
+* **A top-edge shade gesture.**  Android's swipe-down-from-the-top opens the shade; on dosh
+  the top of the screen belongs to waybar, whose own modules are tappable, and a strip over
+  them would fight the bar for every tap.  The pill is the affordance instead.
+* **A back affordance while dragging.**  Android peeks an arrow out of the edge as you
+  drag; dosh's edges are invisible input regions, and an arrow is the first piece of chrome
+  this shell would own for a gesture nobody needs telling twice.
+* **A gesture-animation.**  The back swipe does not yet preview anything in real time
+  (grab the previous window alongside the finger); the gesture decides on release.
+
+## And the one thing that has not changed
+
+**None of this has been watched.**  There is no compositor on the machine this was written
+on, so the animations, the blur, the gesture thresholds, the overlay layer rules and the
+lighter palette have all been *reasoned about* and *tested* -- every threshold has a test,
+both stylesheets parse, every verb answers -- but not one of them has been seen moving on a
+phone.  The first session with the phone in hand is the real review, and the thresholds
+(`dosh/gestures.py`, `dosh/tokens.py`, `dosh/palette.py`) are where to start adjusting.
+
 
 
 
