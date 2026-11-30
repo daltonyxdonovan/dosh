@@ -211,6 +211,13 @@ cannot use variables, so `data/waybar/style.css` holds literals — and
 included (the colour table at the top of that file is a copy of the palette and
 has to stay honest).
 
+One entry is translucent rather than a hex: `aubergine_glass`, the ground of the two
+surfaces that sit *over* something -- the notification centre's sheet and the power
+card.  It is 92% opaque, which reads as solid in daylight and still gives the
+compositor's blur a hint to work with.  The blur itself is in
+`data/compositor/hyprland-look.conf`, because it is a global session setting and dosh
+does not silently restyle a session it did not configure.
+
 ## The lock screen is a curtain, and says so
 
 `dosh/lockscreen.py` is a fifth surface and the smallest of them: a layer

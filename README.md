@@ -245,7 +245,8 @@ have.
 | Name | Value | Where |
 | --- | --- | --- |
 | aubergine | `#772953` | the pill, the hero tile, anything alive |
-| aubergine deep | `#2c001e` | the bar and sheet ground |
+| aubergine deep | `#2c001e` | the bar, and the full-screen surfaces' ground |
+| aubergine glass | `rgba(44, 0, 30, 0.92)` | the centre's sheet and the power card: frosted on purpose, so the compositor's blur has something to show through |
 | aubergine mid | `#4a1136` | cards and tiles |
 | plum | `#8d4c78` | hairlines, focus |
 | orange | `#e95420` | the badge, the live state, urgency |
