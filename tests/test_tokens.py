@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import re
 import unittest
+from unittest import mock
 
-from dosh import paths, tokens
+from dosh import appearance, paths, tokens
 
 RADIUS = re.compile(r"border-radius:\s*(\d+)px")
 FONT_SIZE = re.compile(r"font-size:\s*(\d+)px")
@@ -42,6 +43,16 @@ class ScaleTests(unittest.TestCase):
 
     def test_the_default_easing_is_one_of_the_names(self) -> None:
         self.assertIn(tokens.DEFAULT_EASING, tokens.EASING)
+
+    def test_reduce_motion_turns_every_duration_into_none(self) -> None:
+        # "No animation" means a zero-length tween, not a missing tween: the surface
+        # still arrives, it just does not travel.
+        with mock.patch.object(appearance, "reduce_motion", return_value=False):
+            self.assertEqual(tokens.duration("normal"), tokens.DURATION["normal"])
+        with mock.patch.object(appearance, "reduce_motion", return_value=True):
+            for name in tokens.DURATION:
+                with self.subTest(duration=name):
+                    self.assertEqual(tokens.duration(name), 0)
 
 
 class StylesheetDriftTests(unittest.TestCase):

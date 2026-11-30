@@ -20,7 +20,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402  (after require_version)
 
-from dosh import palette, paths  # noqa: E402
+from dosh import appearance, palette, paths  # noqa: E402
 
 #: Phone-shaped defaults: a Pixel 8 is 1080x2400 at ~2.6x, so ~412 logical px
 #: wide.  Used for the non-layer-shell fallback and for previewing on a desktop.
@@ -59,26 +59,63 @@ ICONS: Dict[str, Tuple[str, ...]] = {
 # ---------------------------------------------------------------------------
 
 
-def stylesheet_text() -> str:
-    """The dosh stylesheet: palette defines first, then ``data/gtk/dosh.css``."""
+def stylesheet_text(scheme: Optional[str] = None) -> str:
+    """The dosh stylesheet: the palette's defines, then ``data/gtk/dosh.css``.
+
+    The scheme is the whole of the theming: the stylesheet only ever refers to
+    ``@dosh_*``, so a different table is a different look and the CSS does not change.
+    """
     css = paths.data_file("gtk", "dosh.css").read_text(encoding="utf-8")
-    return palette.css_defines() + "\n" + css
+    chosen = appearance.scheme() if scheme is None else scheme
+    return palette.css_defines(chosen) + "\n" + css
+
+
+#: The provider dosh installed, so a re-theme replaces it rather than stacking a second.
+_PROVIDER: Optional[Gtk.CssProvider] = None
 
 
 def install_css() -> Gtk.CssProvider:
-    """Attach the stylesheet to the default display, once per process."""
+    """Attach the stylesheet to the default display, once per scheme.
+
+    Safe to call again -- the settings panel does, the moment the scheme or the motion
+    setting changes -- because it *replaces* the provider it installed last time, which
+    is what makes a live re-theme possible at all.
+    """
+    global _PROVIDER
     display = Gdk.Display.get_default()
     if display is None:
         raise RuntimeError("dosh needs a display (a Wayland session) to draw")
     provider = Gtk.CssProvider()
+    text = stylesheet_text()
     try:
-        provider.load_from_string(stylesheet_text())
+        provider.load_from_string(text)
     except AttributeError:  # pragma: no cover - GTK < 4.12
-        provider.load_from_data(stylesheet_text().encode("utf-8"))
+        provider.load_from_data(text.encode("utf-8"))
+    if _PROVIDER is not None:
+        Gtk.StyleContext.remove_provider_for_display(display, _PROVIDER)
     Gtk.StyleContext.add_provider_for_display(
         display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
+    _PROVIDER = provider
+    apply_gtk_preferences()
     return provider
+
+
+def apply_gtk_preferences() -> None:
+    """Tell GTK what ``appearance.json`` says: dark or light, motion or none.
+
+    GTK has its own idea of both -- ``gtk-application-prefer-dark-theme`` and
+    ``gtk-enable-animations`` -- and it is the *same* choice the owner just made in
+    Settings, so it is set here rather than left to disagree with dosh's own
+    stylesheet and dosh's own tweens.
+    """
+    settings = Gtk.Settings.get_default()
+    if settings is None:  # pragma: no cover - no display; nothing to configure
+        return
+    settings.set_property(
+        "gtk-application-prefer-dark-theme", appearance.scheme() != appearance.LIGHT
+    )
+    settings.set_property("gtk-enable-animations", not appearance.reduce_motion())
 
 
 # ---------------------------------------------------------------------------

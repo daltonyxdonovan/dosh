@@ -111,6 +111,16 @@ class JsoncTests(unittest.TestCase):
         config = json.loads(bar.strip_jsonc(bar.config_text()))
         self.assertEqual(homescreen.BAR_HEIGHT, config["height"])
 
+    def test_the_waybar_style_follows_the_scheme(self) -> None:
+        # waybar cannot use @define-color, so its stylesheet holds literals and dosh
+        # rewrites them by key when it renders the config.
+        dark = bar.style_text("dark")
+        light = bar.style_text("light")
+        self.assertNotEqual(dark, light)
+        self.assertIn("#f6f1f4", light)  # the light ground
+        self.assertNotIn("#f6eef3", light)  # the dark ink is gone
+        self.assertIn("#e95420", light)  # the accent is the same in both
+
     def test_strip_jsonc_removes_comments_and_trailing_commas(self) -> None:
         source = """{
   // a comment

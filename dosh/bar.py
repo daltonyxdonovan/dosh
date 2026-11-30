@@ -26,7 +26,7 @@ import gi
 gi.require_version("GLib", "2.0")
 from gi.repository import GLib  # noqa: E402
 
-from dosh import palette, paths, stream, util  # noqa: E402
+from dosh import appearance, palette, paths, stream, util  # noqa: E402
 from dosh.ipc import POLL_SECONDS, watch_store  # noqa: E402
 from dosh.store import Note, Store, relative_time  # noqa: E402
 
@@ -66,7 +66,9 @@ def glyph(name: str) -> str:
     return table.get(name, "")
 
 
-def badge_markup(count: int, *, ascii_only: Optional[bool] = None) -> str:
+def badge_markup(
+    count: int, *, ascii_only: Optional[bool] = None, scheme: Optional[str] = None
+) -> str:
     """Pill text: the bell, plus the count in Ubuntu orange.
 
     Waybar passes custom-module text through as Pango markup (``escape`` is off
@@ -76,7 +78,7 @@ def badge_markup(count: int, *, ascii_only: Optional[bool] = None) -> str:
     bell = ASCII_GLYPHS["bell"] if plain else GLYPHS["bell"]
     if count <= 0:
         return bell
-    accent = palette.color("orange")
+    accent = palette.color("orange", scheme=scheme)
     return "{0} <span foreground='{1}' weight='bold'>{2}</span>".format(bell, accent, count)
 
 
@@ -95,7 +97,9 @@ def tooltip(notes: Sequence[Note], *, now: Optional[float] = None) -> str:
     return "\n".join(lines)
 
 
-def payload(store: Store, *, now: Optional[float] = None) -> Dict[str, Any]:
+def payload(
+    store: Store, *, now: Optional[float] = None, scheme: Optional[str] = None
+) -> Dict[str, Any]:
     """The dict waybar's ``return-type: json`` module expects."""
     notes = store.all()
     count = len(notes)
@@ -103,16 +107,18 @@ def payload(store: Store, *, now: Optional[float] = None) -> Dict[str, Any]:
     if any(note.urgency >= 2 for note in notes):
         classes.append(CLASS_URGENT)
     return {
-        "text": badge_markup(count),
+        "text": badge_markup(count, scheme=scheme),
         "tooltip": tooltip(notes, now=now),
         "class": classes,
         "percentage": 0,
     }
 
 
-def render(store: Store, *, now: Optional[float] = None) -> str:
+def render(
+    store: Store, *, now: Optional[float] = None, scheme: Optional[str] = None
+) -> str:
     """One JSON line for the pill."""
-    return json.dumps(payload(store, now=now), ensure_ascii=False)
+    return json.dumps(payload(store, now=now, scheme=scheme), ensure_ascii=False)
 
 
 def watch(*, state_path: Optional[str] = None, poll_seconds: float = POLL_SECONDS) -> int:
@@ -128,11 +134,14 @@ def watch(*, state_path: Optional[str] = None, poll_seconds: float = POLL_SECOND
     store = Store(state_path) if state_path else Store()
     loop = GLib.MainLoop()
     emitter = stream.Emitter(heartbeat=poll_seconds or None)
+    # Read once: a scheme change is a restart of the bar (see dosh/appearance.py), and
+    # re-reading the file on every poll would be a stat per store change for nothing.
+    scheme = appearance.scheme()
     alive = {"yes": True}
 
     def pump() -> None:
         store.reload_if_changed()
-        if not emitter.send(render(store)):
+        if not emitter.send(render(store, scheme=scheme)):
             alive["yes"] = False
             loop.quit()
 
@@ -222,6 +231,21 @@ def config_text() -> str:
     return text
 
 
+def style_text(scheme: Optional[str] = None) -> str:
+    """The waybar stylesheet for the scheme in force, with its literals rewritten.
+
+    waybar parses this with a bare ``GtkCssProvider`` and cannot use ``@define-color``,
+    so the shipped file holds the canonical (dark) values and the differences between
+    schemes are substituted in by *key*.  The file a user may edit stays the dark
+    reference, and ``tests/test_palette.py`` is what keeps it honest.
+    """
+    chosen = appearance.scheme() if scheme is None else scheme
+    raw = paths.data_file("waybar", "style.css").read_text(encoding="utf-8")
+    for canonical, themed in palette.translation("dark", chosen).items():
+        raw = raw.replace(canonical, themed)
+    return raw
+
+
 def render_config(directory: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """Write the resolved config and stylesheet where waybar can read them.
 
@@ -233,10 +257,7 @@ def render_config(directory: Optional[os.PathLike] = None) -> Dict[str, Any]:
     style_path = target / "style.css"
     config_path.write_text(config_text(), encoding="utf-8")
     if not style_path.exists():
-        style_path.write_text(
-            paths.data_file("waybar", "style.css").read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
+        style_path.write_text(style_text(), encoding="utf-8")
     return {"config": config_path, "style": style_path}
 
 

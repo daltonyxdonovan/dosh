@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
+from dosh import appearance
+
 #: Corner radii, in logical pixels, by the thing they belong to.  ``capsule`` is not a
 #: real radius -- it is "round the ends", and 999 is the idiom for it.
 RADIUS: Dict[str, int] = {
@@ -80,8 +82,15 @@ def radius(name: str) -> int:
 
 
 def duration(name: str) -> int:
-    """A duration in milliseconds, e.g. ``duration("normal")``."""
-    return _lookup(DURATION, name, "duration")
+    """A duration in milliseconds, e.g. ``duration("normal")``.
+
+    Zero when the owner has asked for less motion (``dosh.appearance``).  That is the
+    honest meaning of "no animation": a zero-length tween lands on its first frame, so
+    the surface still *arrives* -- it just does not travel, which is what someone who
+    asked for less motion wants to stop seeing.
+    """
+    value = _lookup(DURATION, name, "duration")
+    return 0 if appearance.reduce_motion() else value
 
 
 def _lookup(table: Dict[str, int], name: str, kind: str) -> int:
