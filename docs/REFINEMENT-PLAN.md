@@ -321,3 +321,30 @@ Still open, and all of them need the phone (they cannot be settled on a dev box)
   line.
 * **P3** -- unchanged: cellular and app-switching are the honest next features.
 
+
+## After the plan: the battery, and a note on this dev box
+
+Not on the list above -- asked for directly, and landed the same day:
+
+* **The battery is dosh's now.**  `dosh/battery.py` + `dosh battery` + a waybar
+  `custom/dosh-battery`, with a charging animation, a critical blink, a plug/unplug
+  flash, and a colour per state.  It exists because waybar's own battery module
+  *cannot* animate: its `rotate` turns text in 90-degree steps, and it has no way to
+  cycle an icon.  See `docs/ARCHITECTURE.md`, "The battery, and why dosh draws its
+  own".
+
+About the machine this was developed on, so the next session does not re-derive it:
+
+* **PyGObject is already present for the system interpreter.**  `/usr/bin/python3`
+  (3.12) imports `gi`, GTK4 and Cairo; the whole suite runs there -- 514 tests, ~13 s,
+  green.  The default `python3` on this box is the *conda* 3.14, which does **not**
+  have `gi` (a 3.14 ABI cannot load the distro's 3.12 build), which is why the suite
+  looks broken until you reach for `/usr/bin/python3`.  Run the tests with that, or
+  `conda install -c conda-forge pygobject` to give the conda interpreter its own.
+* **GTK4 layer-shell is not packaged for this box.**  `libgtk-layer-shell0` is
+  installed but its `Gtk4LayerShell` typelib is not -- Ubuntu noble only ships
+  `gir1.2-gtklayershell-0.1`, which is the *GTK3* namespace and useless to a GTK4
+  program.  So `theme.layer_shell_available()` is `False` here and dosh runs its
+  window-rules fallback; that is a tested path, and the phone (which has the real
+  typelib) takes the other one.
+
