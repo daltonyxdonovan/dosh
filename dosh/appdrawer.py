@@ -293,5 +293,3 @@ def main(argv: Optional[List[str]] = None) -> int:
         util.log("dosh apps needs a display: WAYLAND_DISPLAY and DISPLAY are both unset")
         return 1
     return theme.run_application(AppDrawer(), [sys.argv[0]])
-
-    return button
