@@ -369,6 +369,38 @@ one drag, two distances, no timer and no second gesture grammar to learn.  What 
 here yet is window *previews*: a grid of titles is the honest v1, and pictures need
 screencopy, which is a portal or a compositor API and a surface's worth of work.
 
+## The gestures, and why they are arithmetic
+
+Android's gesture navigation is four movements, and `dosh/gestures.py` is all four as plain
+functions: swipe up for home, swipe up and *hold* for recents, flick sideways along the bar
+for the last window, and swipe in from either edge for back.  The thresholds live in one
+table because they are a *system* -- a phone whose back edge needs 40px on one side and 90
+on the other is a phone nobody can learn -- and because they are the part worth testing,
+which is why they are pure and `tests/test_gestures.py` is what pins them.
+
+`dosh/handle.py` is the surface, and it owns **three** strips in the layer `TOP`: the
+bottom bar and one down each side.  Being a client rather than the compositor is the whole
+reason the side strips exist: an edge swipe can only be heard by a surface that covers the
+edge, so a 20px column on each side belongs to dosh and not to the window under it --
+exactly the inset Android charges, for exactly the same reason.  They have no chrome: no
+pill, no border, nothing to see, because Android shows nothing either.
+
+Two details are load-bearing in the code:
+
+* **The hold is a timer, not a distance.**  Android's recents is *swipe up and hold*, so a
+  `GLib.timeout_add` armed on `drag-begin` fires once after `HOLD_MS` and asks the only
+  question left -- has the finger travelled up? (`held_after_swipe`).  The "swipe further"
+  threshold is still there beside it as a faster route to the same place.
+* **Sideways is checked before upward** on release, because a flick along the bar that also
+  drifts up must not read as "home": the more specific gesture wins.
+
+`dosh back` is the one gesture whose *meaning* needed a decision, and it is deliberately two
+things in order: leave the topmost dosh surface if one is open (the centre, the drawer,
+Settings, the switcher), and otherwise ask the compositor to press Escape in the focused
+window -- which is what a program with no back protocol understands.  dosh is a shell, not a
+window manager, and a back that invented a fifth meaning would be worse than one that
+honestly does nothing.
+
 ## The power modal
 
 `dosh/power.py` (`io.dosh.Power`) is an `overlay` surface anchored to every edge: a

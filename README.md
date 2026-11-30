@@ -32,9 +32,11 @@ set of surfaces that stay out of the terminal's way.
    asks for a password it cannot receive is a brick with a clock on it.
    `$DOSH_LOCK_COMMAND` hands the job to a real session locker when you want one.
    Nothing on the homescreen raises it — **the power button does** (see below).
-8. **A handle** in the bottom edge — a pill you can see, a swipe up and a tap,
-   both of which show the homescreen. It is the one gesture that keeps a
-   full-screen terminal from being a one-way door.
+8. **Android's gesture navigation** — three thin edges dosh owns: swipe up from the
+   bottom bar (or tap it) for home, swipe up and *hold* for recents, flick sideways
+   along the bar to jump back to the last window, and swipe in from either side edge for
+   back. It is what keeps a full-screen terminal from being a one-way door, and it is the
+   one gesture grammar a phone's owner already has in their thumb.
 9. **A power modal** — reboot, power off, and a way into the bootloader, opened by
    *holding* the power button. Without it the only ways off a running session were a
    terminal (`systemctl reboot`) or the PMIC's own ~10 s hard power-off.
@@ -161,8 +163,10 @@ server is willing to be replaced — dosh always is).
 | drawer | the ✕ | `dosh home` |
 | settings | a network / a device | joins it / pairs it |
 | settings | a slider / a row / a switch | volume, brightness, the screen timeout, the scheme, motion |
-| anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
-| anywhere | the handle, swiped up **further** | `dosh switch` (swipe up on the pill and keep going) |
+| anywhere | swipe up on the bottom bar, or tap it | `dosh home` |
+| anywhere | swipe up and **hold**, or keep going | `dosh switch` (recents) |
+| anywhere | flick **sideways** along the bar | `dosh switch last` (back to the last window) |
+| anywhere | swipe **in** from either side edge | `dosh back` (leave the top surface, else Escape) |
 | centre | drag the header down | closes the sheet (a short one springs back) |
 | switcher | a card | raises that window |
 | switcher | a card's ✕ | closes that window |
@@ -177,6 +181,7 @@ on-screen keyboard is the thing that broke, so the compositor snippets also bind
 | `Super+Return` | `dosh terminal` | `Super+N` | `dosh notify toggle` |
 | `Super+L` | `dosh lock` | `Super+Space` | `dosh home` |
 | `Super+K` | `dosh osk toggle` | `Super+W` / `Super+B` | `dosh wifi toggle` / `dosh bluetooth toggle` |
+| `Super+Tab` | `dosh switch` | `Super+Backspace` | `dosh back` |
 
 ## Command line
 
@@ -189,9 +194,10 @@ dosh apps [list] [--json]                            # what is installed (the dr
 dosh apps open                                       # the app drawer
 dosh apps launch ID                                  # start one, by id or by name
 dosh settings [open]                                 # Wi-Fi, Bluetooth, sound, screen
-dosh switch                                          # the switcher: every open window
+dosh switch [open|last]                              # the switcher, or back to the last window
+dosh back                                            # the back gesture
 dosh windows [--json]                                # what is open (the switcher's data)
-dosh handle                                          # the bottom handle (swipe up to go home)
+dosh handle                                          # the gesture edges: home, recents, back
 dosh session [--no-bar] [--no-homescreen] [--no-handle] [--no-daemon]
 dosh terminal [-- command]                           # ptyxis
 dosh {wifi,bluetooth,osk} {on,off,toggle,status}     # radios and keyboard
@@ -352,7 +358,8 @@ dosh/                    the package
   traffic.py             network counters from sysfs (stdlib only)
   focus.py               finding an open window, by hyprctl (stdlib only)
   lockscreen.py          the curtain: clock, date, swipe up to open
-  handle.py              the bottom pill: swipe up or tap to go home
+  handle.py              the gesture edges: the bottom bar and the two back edges
+  gestures.py            the phone's gestures, as arithmetic (stdlib only)
   bar.py                 the pill's data, and waybar config rendering
   battery.py             the battery: a readout the bar animates (stdlib only)
   backends.py            Wi-Fi, Bluetooth, squeekboard, lock, terminal
