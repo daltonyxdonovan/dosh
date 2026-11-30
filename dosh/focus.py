@@ -73,6 +73,18 @@ class Window:
 
 
 @dataclass(frozen=True)
+class Workspace:
+    """One compositor workspace, and only what a switcher shows about it."""
+
+    id: int
+    name: str = ""
+    windows: int = 0
+    active: bool = False
+    last_title: str = ""  # the title of the workspace's most recent window
+    monitor: str = ""
+
+
+@dataclass(frozen=True)
 class Focus:
     """What focusing found, and what it did about it.
 
@@ -216,9 +228,15 @@ def _call(runner: Runner, argv: List[str]) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(argv, 127, "", str(error))
 
 
-def _dispatch(runner: Runner, *args: str) -> bool:
-    """``hyprctl dispatch <args>``; ``True`` when the compositor took it."""
-    return _call(runner, [HYPRCTL, "dispatch", *args]).returncode == 0
+def dispatch(*args: str, run: Optional[Runner] = None) -> bool:
+    """``hyprctl dispatch <args>``; ``True`` when the compositor took it.
+
+    Public because anything that moves windows -- the switcher, a future task
+    killer -- has to say ``focuswindow``/``workspace``/``killwindow`` by hand, and
+    re-deriving how to call ``hyprctl`` a second time is how the command environment
+    and the timeout drift apart.
+    """
+    return _call(run or util.run, [HYPRCTL, "dispatch", *args]).returncode == 0
 
 
 def clients(*, run: Optional[Runner] = None) -> Optional[List[Window]]:
@@ -256,18 +274,100 @@ def focus(name: str, *, run: Optional[Runner] = None) -> Focus:
     window = choose(found, wanted)
     if window is None:
         return Focus(detail="no {0} window is open".format(wanted))
+    return raise_window(window, run=run)
 
+
+def raise_window(window: Window, *, run: Optional[Runner] = None) -> Focus:
+    """Bring one window to the front, on its own workspace.
+
+    Focusing and *showing the right workspace* are one operation here: Hyprland's
+    focuswindow changes which window is focused without changing which workspace is on
+    screen, so a window two workspaces away would take the keyboard while the owner kept
+    looking at the homescreen.
+
+    Split out of :func:`focus` because a switcher picks a window by *address*, having
+    drawn it, and does not want to go looking for it by class again.
+    """
     runner = run or util.run
-    if not _dispatch(runner, "focuswindow", "address:{0}".format(window.address)):
+    if not dispatch("focuswindow", "address:{0}".format(window.address), run=runner):
         return Focus(
             window,
-            detail="the compositor refused to focus {0}".format(window.title or wanted),
+            detail="the compositor refused to focus {0}".format(window.title or window.cls),
         )
-    detail = "focused {0}".format(window.title or wanted)
+    detail = "focused {0}".format(window.title or window.cls)
     if window.workspace is not None and window.workspace > 0:
         # A special (scratchpad) workspace has a negative id and is shown by name,
         # not by id, so it is left alone: guessing would move the owner to an
         # empty workspace and hide the window they asked for.
-        _dispatch(runner, "workspace", str(window.workspace))
+        dispatch("workspace", str(window.workspace), run=runner)
         detail += " on workspace {0}".format(window.workspace)
     return Focus(window, focused=True, detail=detail)
+
+
+# ---------------------------------------------------------------------------
+# Workspaces (the other half of a switcher)
+# ---------------------------------------------------------------------------
+
+
+def parse_workspaces(text: str, *, active_id: Optional[int] = None) -> List[Workspace]:
+    """Every workspace in a ``hyprctl -j workspaces`` document.
+
+    Malformed entries are skipped rather than raised, for :func:`parse_clients`'s
+    reason: this runs from a switcher, and a compositor mid-upgrade is not a good
+    enough reason to lose it.  An entry with no integer ``id`` is not addressable --
+    the id is what ``workspace`` takes -- so it is not a workspace dosh can use.
+    """
+    try:
+        raw = json.loads(text or "[]")
+    except ValueError:
+        return []
+    if not isinstance(raw, list):
+        return []
+    found: List[Workspace] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        ident = item.get("id")
+        if not isinstance(ident, int):
+            continue
+        found.append(
+            Workspace(
+                id=ident,
+                name=str(item.get("name") or ident),
+                windows=int(item.get("windows") or 0),
+                active=(active_id is not None and ident == active_id),
+                last_title=str(item.get("lastwindowtitle") or ""),
+                monitor=str(item.get("monitor") or ""),
+            )
+        )
+    return sorted(found, key=lambda workspace: workspace.id)
+
+
+def active_workspace(*, run: Optional[Runner] = None) -> Optional[int]:
+    """The id of the workspace on screen, or ``None`` when there is nothing to ask."""
+    if not available():
+        return None
+    result = _call(run or util.run, [HYPRCTL, "-j", "activeworkspace"])
+    if result.returncode != 0:
+        return None
+    try:
+        document = json.loads(result.stdout or "{}")
+    except ValueError:
+        return None
+    ident = document.get("id") if isinstance(document, dict) else None
+    return ident if isinstance(ident, int) else None
+
+
+def workspaces(*, run: Optional[Runner] = None) -> Optional[List[Workspace]]:
+    """Every workspace, with the active one marked.
+
+    ``None`` and ``[]`` are different answers, as in :func:`clients`: ``[]`` is "no
+    workspaces" and ``None`` is "no compositor to ask".  A caller does the same thing
+    either way; only one of the two is worth a log line.
+    """
+    if not available():
+        return None
+    result = _call(run or util.run, [HYPRCTL, "-j", "workspaces"])
+    if result.returncode != 0:
+        return None
+    return parse_workspaces(result.stdout or "", active_id=active_workspace(run=run))

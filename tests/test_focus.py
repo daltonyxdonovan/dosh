@@ -231,5 +231,152 @@ class FocusTests(unittest.TestCase):
         self.assertFalse(focus.focus("ptyxis", run=run).ok)
 
 
+PHONE_WORKSPACE = {
+    "id": 1,
+    "name": "1",
+    "monitor": "eDP-1",
+    "monitorID": 0,
+    "windows": 2,
+    "hasfullscreen": False,
+    "lastwindow": "0xaaaacc225a10",
+    "lastwindowtitle": "daltonyx@shiba: ~",
+    "ispersistent": False,
+}
+
+
+class ParseWorkspacesTests(unittest.TestCase):
+    def test_the_phone_document_is_read(self) -> None:
+        found = focus.parse_workspaces(json.dumps([PHONE_WORKSPACE]), active_id=1)
+        self.assertEqual(len(found), 1)
+        workspace = found[0]
+        self.assertEqual((workspace.id, workspace.name), (1, "1"))
+        self.assertEqual(workspace.windows, 2)
+        self.assertEqual(workspace.monitor, "eDP-1")
+        self.assertEqual(workspace.last_title, "daltonyx@shiba: ~")
+        self.assertTrue(workspace.active)
+
+    def test_only_the_asked_for_workspace_is_active(self) -> None:
+        document = [PHONE_WORKSPACE, dict(PHONE_WORKSPACE, id=2, name="2")]
+        found = focus.parse_workspaces(json.dumps(document), active_id=2)
+        self.assertEqual([workspace.active for workspace in found], [False, True])
+
+    def test_they_are_sorted_by_id(self) -> None:
+        document = [dict(PHONE_WORKSPACE, id=3), dict(PHONE_WORKSPACE, id=1)]
+        found = focus.parse_workspaces(json.dumps(document))
+        self.assertEqual([workspace.id for workspace in found], [1, 3])
+
+    def test_malformed_documents_are_no_workspaces(self) -> None:
+        for text in ("", "not json", "{}", "[1, 2]", "null"):
+            with self.subTest(text=text):
+                self.assertEqual(focus.parse_workspaces(text), [])
+
+    def test_a_workspace_without_an_integer_id_is_not_addressable(self) -> None:
+        self.assertEqual(focus.parse_workspaces(json.dumps([{"name": "one"}])), [])
+
+    def test_missing_fields_do_not_raise(self) -> None:
+        found = focus.parse_workspaces(json.dumps([{"id": -99}]))
+        self.assertEqual(found[0].name, "-99")  # falls back to the id
+        self.assertEqual(found[0].windows, 0)
+
+
+class WorkspacesTests(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = mock.patch.object(focus, "available", return_value=True)
+        self.available = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def runner(self, listing=None, active=None):
+        calls = []
+
+        def run(argv, **_kwargs):
+            calls.append(list(argv))
+            if argv[1:3] == ["-j", "workspaces"]:
+                if listing is None:
+                    return subprocess.CompletedProcess(argv, 1, "", "no compositor")
+                return reply(listing)
+            if argv[1:3] == ["-j", "activeworkspace"]:
+                if active is None:
+                    return subprocess.CompletedProcess(argv, 1, "", "")
+                return reply(active)
+            return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+        run.calls = calls
+        return run
+
+    def test_it_marks_the_active_workspace(self) -> None:
+        document = [PHONE_WORKSPACE, dict(PHONE_WORKSPACE, id=2, name="2")]
+        run = self.runner(document, active=dict(PHONE_WORKSPACE, id=2, name="2"))
+        found = focus.workspaces(run=run)
+        self.assertEqual([workspace.active for workspace in found], [False, True])
+        self.assertEqual(
+            run.calls,
+            [["hyprctl", "-j", "workspaces"], ["hyprctl", "-j", "activeworkspace"]],
+        )
+
+    def test_a_compositor_that_cannot_name_the_active_one_still_lists(self) -> None:
+        found = focus.workspaces(run=self.runner([PHONE_WORKSPACE]))
+        self.assertEqual([workspace.active for workspace in found], [False])
+
+    def test_no_compositor_is_none_not_empty(self) -> None:
+        self.assertIsNone(focus.workspaces(run=self.runner(None)))
+
+    def test_no_hyprctl_is_none(self) -> None:
+        self.available.return_value = False
+        self.assertIsNone(focus.workspaces(run=self.runner([PHONE_WORKSPACE])))
+
+
+class DispatchTests(unittest.TestCase):
+    def test_dispatch_is_hyprctl_dispatch(self) -> None:
+        calls = []
+
+        def run(argv, **_kwargs):
+            calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        self.assertTrue(focus.dispatch("workspace", "3", run=run))
+        self.assertEqual(calls, [["hyprctl", "dispatch", "workspace", "3"]])
+
+    def test_a_refusal_is_false_not_an_exception(self) -> None:
+        def run(argv, **_kwargs):
+            return subprocess.CompletedProcess(argv, 1, "", "nope")
+
+        self.assertFalse(focus.dispatch("killwindow", "address:0x1", run=run))
+
+
+class RaiseWindowTests(unittest.TestCase):
+    def calls(self, *, dispatch_ok=True):
+        recorded = []
+
+        def run(argv, **_kwargs):
+            recorded.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0 if dispatch_ok else 1, "ok", "")
+
+        return run, recorded
+
+    def test_it_focuses_then_shows_the_workspace(self) -> None:
+        run, recorded = self.calls()
+        window = focus.Window("0xaaaacc225a10", "org.gnome.Ptyxis", "term", 1)
+        result = focus.raise_window(window, run=run)
+        self.assertTrue(result.ok)
+        self.assertEqual(
+            recorded,
+            [
+                ["hyprctl", "dispatch", "focuswindow", "address:0xaaaacc225a10"],
+                ["hyprctl", "dispatch", "workspace", "1"],
+            ],
+        )
+
+    def test_a_scratchpad_window_is_not_moved_by_id(self) -> None:
+        run, recorded = self.calls()
+        focus.raise_window(focus.Window("0x1", "Foot", "f", -99), run=run)
+        self.assertEqual(len(recorded), 1)
+
+    def test_a_refused_focus_is_not_ok(self) -> None:
+        run, _recorded = self.calls(dispatch_ok=False)
+        result = focus.raise_window(focus.Window("0x1", "Foot", "f", 1), run=run)
+        self.assertFalse(result.ok)
+        self.assertIn("refused", result.detail)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
