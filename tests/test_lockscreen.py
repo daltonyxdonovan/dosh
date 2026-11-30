@@ -52,14 +52,6 @@ class SwipeArithmeticTests(unittest.TestCase):
         offset = -lockscreen.UNLOCK_FRACTION * height
         self.assertTrue(lockscreen.should_unlock(offset, height))
 
-    def test_easing_runs_from_zero_to_one(self) -> None:
-        self.assertEqual(lockscreen.ease_out(0.0), 0.0)
-        self.assertEqual(lockscreen.ease_out(1.0), 1.0)
-        # Clamped outside the range, and fast at the start of it.
-        self.assertEqual(lockscreen.ease_out(-1.0), 0.0)
-        self.assertEqual(lockscreen.ease_out(2.0), 1.0)
-        self.assertGreater(lockscreen.ease_out(0.25), 0.25)
-
 
 class LockCommandTests(unittest.TestCase):
     """`dosh lock` is dosh's curtain unless the environment says otherwise."""

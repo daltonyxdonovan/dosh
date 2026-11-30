@@ -37,7 +37,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from dosh import theme, util, widgets  # noqa: E402
+from dosh import anim, theme, tokens, util, widgets  # noqa: E402
 
 APPLICATION_ID = "io.dosh.Lockscreen"
 LAYER_NAMESPACE = "dosh-lock"
@@ -59,9 +59,10 @@ FOLLOW = 0.45
 #: How often the clock is re-read while the curtain is up.
 TICK_SECONDS = 20
 
-#: The swipe's release animation, in milliseconds, and the frame budget for it.
-ANIMATION_MS = 180
-FRAME_MS = 16
+#: The swipe's release animation, in milliseconds.  ``quick`` is 180: long enough to
+#: read as motion, short enough that a flick which missed the threshold springs back
+#: before the finger has finished letting go.
+ANIMATION_MS = tokens.duration("quick")
 
 #: How much opacity the curtain gives up as it is dragged off (0..1).
 FADE = 0.75
@@ -81,16 +82,6 @@ def travel(offset: float, height: int) -> float:
     return max(0.0, min(1.0, -float(offset) / float(height)))
 
 
-def ease_out(progress: float) -> float:
-    """Cubic ease-out: fast to start, gentle at the end.
-
-    A curtain that stops dead at the end of a flick reads as a jump; this is the
-    cheapest thing that reads as a gesture.
-    """
-    clamped = max(0.0, min(1.0, progress))
-    return 1.0 - (1.0 - clamped) ** 3
-
-
 def should_unlock(offset: float, height: int, *, velocity: float = 0.0) -> bool:
     """Whether letting go *here*, at *this* speed, opens the phone."""
     if travel(offset, height) >= UNLOCK_FRACTION:
@@ -108,7 +99,9 @@ class Lockscreen(Gtk.Application):
         self.clock_label: Optional[Gtk.Label] = None
         self.date_label: Optional[Gtk.Label] = None
         self._tick_source = 0
+        self._offset = 0.0
         self._offset_at = 0.0
+        self._tween: Optional[anim.Tween] = None
 
     # -- application lifecycle -------------------------------------------
 
@@ -199,6 +192,11 @@ class Lockscreen(Gtk.Application):
     # -- the gesture -----------------------------------------------------
 
     def _on_drag_begin(self, _gesture: Gtk.GestureDrag, _x: float, _y: float) -> None:
+        # A new gesture takes over from any tween still settling, rather than fighting
+        # it for the curtain's margin.
+        if self._tween is not None:
+            self._tween.cancel()
+            self._tween = None
         self._offset_at = time.monotonic()
 
     def _on_drag_update(self, _gesture: Gtk.GestureDrag, _x: float, y: float) -> None:
@@ -232,21 +230,28 @@ class Lockscreen(Gtk.Application):
             self.window.set_opacity(1.0 - FADE * travel(offset, self._height()))
 
     def _animate(self, target: float, *, unlock: bool) -> None:
-        """Move the curtain from where it is to ``target``, then finish."""
-        start = self._offset
-        started = time.monotonic()
+        """Move the curtain from where it is to ``target``, then finish.
 
-        def frame() -> bool:
-            progress = (time.monotonic() - started) * 1000.0 / ANIMATION_MS
-            value = start + (target - start) * ease_out(progress)
-            self._offset = value
-            self._apply(value)
-            if progress >= 1.0:
-                self._finish(unlock)
-                return GLib.SOURCE_REMOVE
-            return GLib.SOURCE_CONTINUE
+        Driven by :mod:`dosh.anim`, i.e. by the frame clock rather than a wall-clock
+        timer: the release animation lands its frames with the compositor's instead of
+        against them.  This replaced a hand-rolled ``GLib.timeout_add`` loop with its
+        own 16ms budget, and the difference is exactly the judder.
+        """
+        if self._tween is not None:
+            self._tween.cancel()
+        self._tween = anim.Tween(
+            self.window,
+            start=self._offset,
+            end=target,
+            duration_ms=ANIMATION_MS,
+            easing_name="out_cubic",
+            on_frame=self._move,
+            on_done=lambda: self._finish(unlock),
+        )
 
-        GLib.timeout_add(FRAME_MS, frame)
+    def _move(self, value: float) -> None:
+        self._offset = value
+        self._apply(value)
 
     def _finish(self, unlock: bool) -> None:
         if unlock:
@@ -263,6 +268,9 @@ class Lockscreen(Gtk.Application):
         self._reset()
 
     def _reset(self) -> None:
+        if self._tween is not None:
+            self._tween.cancel()
+            self._tween = None
         self._offset = 0.0
         if self.content is not None:
             self.content.set_margin_bottom(0)

@@ -1,0 +1,171 @@
+"""anim.py: the curves, the arithmetic, and the tween's frame bookkeeping.
+
+No display: the curves and the progress maths are pure, and :class:`dosh.anim.Tween`
+drives anything with an ``add_tick_callback``, so a fake widget and a fake clock step
+it by hand -- which is also how the origin-at-first-frame and the self-unhooking get
+tested without a compositor.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from dosh import anim, tokens
+
+
+class CurveTests(unittest.TestCase):
+    CURVES = (anim.linear, anim.out_cubic, anim.in_out_cubic, anim.out_quint, anim.out_back)
+
+    def test_every_curve_starts_at_zero_and_ends_at_one(self) -> None:
+        for curve in self.CURVES:
+            with self.subTest(curve=curve.__name__):
+                self.assertEqual(curve(0.0), 0.0)
+                self.assertEqual(curve(1.0), 1.0)
+
+    def test_every_curve_clamps_outside_the_range(self) -> None:
+        for curve in self.CURVES:
+            with self.subTest(curve=curve.__name__):
+                self.assertEqual(curve(-1.0), 0.0)
+                self.assertEqual(curve(2.0), 1.0)
+
+    def test_the_arrival_curves_are_ahead_of_linear(self) -> None:
+        # "Fast to start" is the whole point of the default.
+        self.assertGreater(anim.out_cubic(0.25), 0.25)
+        self.assertGreater(anim.out_quint(0.25), anim.out_cubic(0.25))
+
+    def test_in_out_is_symmetric_about_the_middle(self) -> None:
+        self.assertAlmostEqual(anim.in_out_cubic(0.5), 0.5)
+        self.assertAlmostEqual(anim.in_out_cubic(0.3), 1.0 - anim.in_out_cubic(0.7))
+
+    def test_out_back_overshoots_then_settles(self) -> None:
+        # The overshoot past 1.0 mid-flight is the spring; the end is still exactly 1.
+        self.assertGreater(max(anim.out_back(t / 1000.0) for t in range(1001)), 1.0)
+        self.assertEqual(anim.out_back(1.0), 1.0)
+
+    def test_every_token_name_resolves_to_a_curve(self) -> None:
+        for name in tokens.EASING:
+            with self.subTest(name=name):
+                self.assertIs(anim.easing(name), anim.EASINGS[name])
+
+    def test_an_unknown_name_is_the_default_not_a_crash(self) -> None:
+        self.assertIs(anim.easing("nope"), anim.EASINGS[tokens.DEFAULT_EASING])
+        self.assertIs(anim.easing(None), anim.EASINGS[tokens.DEFAULT_EASING])
+
+
+class MathsTests(unittest.TestCase):
+    def test_progress_is_a_fraction_of_the_duration(self) -> None:
+        # 250ms of a 1000ms animation, in microseconds.
+        self.assertAlmostEqual(anim.progress(250_000, 1000), 0.25)
+
+    def test_progress_clamps(self) -> None:
+        self.assertEqual(anim.progress(-5, 1000), 0.0)
+        self.assertEqual(anim.progress(5_000_000, 1000), 1.0)
+
+    def test_a_zero_duration_is_already_done(self) -> None:
+        self.assertEqual(anim.progress(0, 0), 1.0)
+        self.assertEqual(anim.progress(0, -10), 1.0)
+
+    def test_interpolate_walks_between_two_values(self) -> None:
+        self.assertEqual(anim.interpolate(10, 20, 0.0), 10)
+        self.assertEqual(anim.interpolate(10, 20, 0.5), 15)
+        self.assertEqual(anim.interpolate(10, 20, 1.0), 20)
+        self.assertEqual(anim.interpolate(10, 20, 0.25), 12.5)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0
+
+    def get_frame_time(self) -> int:
+        return self.now
+
+
+class FakeWidget:
+    """Just enough Gtk.Widget for a Tween: add/remove a tick callback, and run them."""
+
+    def __init__(self) -> None:
+        self.callbacks = {}
+        self._next = 1
+
+    def add_tick_callback(self, callback, _data):
+        handler = self._next
+        self._next += 1
+        self.callbacks[handler] = callback
+        return handler
+
+    def remove_tick_callback(self, handler) -> None:
+        self.callbacks.pop(handler, None)
+
+    def frame(self, clock) -> None:
+        """Deliver one frame to every live callback, as GTK would."""
+        for handler, callback in list(self.callbacks.items()):
+            if callback(self, clock, None) is False:
+                self.callbacks.pop(handler, None)
+
+
+class TweenTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.widget = FakeWidget()
+        self.clock = FakeClock()
+        self.seen = []
+        self.done = []
+
+    def make(self, **kwargs) -> anim.Tween:
+        kwargs.setdefault("start", 0.0)
+        kwargs.setdefault("end", 100.0)
+        kwargs.setdefault("duration_ms", 200)
+        kwargs.setdefault("on_frame", self.seen.append)
+        kwargs.setdefault("on_done", lambda: self.done.append(True))
+        return anim.Tween(self.widget, **kwargs)
+
+    def test_it_moves_then_finishes_and_unhooks_itself(self) -> None:
+        tween = self.make()
+        self.widget.frame(self.clock)  # first frame: the origin
+        self.assertEqual(self.seen[-1], 0.0)
+        self.clock.now = 100_000  # half way
+        self.widget.frame(self.clock)
+        self.assertGreater(self.seen[-1], 0.0)
+        self.assertLess(self.seen[-1], 100.0)
+        self.clock.now = 250_000  # past the end
+        self.widget.frame(self.clock)
+        self.assertEqual(self.seen[-1], 100.0)
+        self.assertEqual(len(self.done), 1)
+        self.assertFalse(tween.running)
+        self.assertEqual(self.widget.callbacks, {})
+
+    def test_the_origin_is_the_first_frame_not_the_construction(self) -> None:
+        # A tween made just before a frame must not be born part-way through itself.
+        self.make()
+        self.clock.now = 5_000_000
+        self.widget.frame(self.clock)
+        self.assertEqual(self.seen[-1], 0.0)
+
+    def test_a_zero_duration_lands_on_the_first_frame(self) -> None:
+        self.make(duration_ms=0)
+        self.widget.frame(self.clock)
+        self.assertEqual(self.seen[-1], 100.0)
+        self.assertEqual(len(self.done), 1)
+
+    def test_cancel_stops_it_and_unhooks_it(self) -> None:
+        tween = self.make()
+        self.widget.frame(self.clock)
+        frames = len(self.seen)
+        tween.cancel()
+        self.assertFalse(tween.running)
+        self.assertEqual(self.widget.callbacks, {})
+        self.clock.now = 999_000
+        self.widget.frame(self.clock)
+        self.assertEqual(len(self.seen), frames)  # no more frames
+        self.assertEqual(self.done, [])
+
+    def test_cancel_is_safe_twice_and_after_it_has_finished(self) -> None:
+        tween = self.make(duration_ms=0)
+        self.widget.frame(self.clock)
+        tween.cancel()
+        tween.cancel()
+        self.assertEqual(len(self.done), 1)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
+
