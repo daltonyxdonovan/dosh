@@ -18,6 +18,32 @@
   background: transparent;
 }
 
+/* -- motion ------------------------------------------------------------- *
+ *
+ * GTK4 CSS animates colour and background changes, so a hover or a press eases
+ * instead of snapping -- which is most of what "smooth" means under a thumb, and it
+ * costs nothing at runtime.  The durations are dosh/tokens.py's, and
+ * tests/test_tokens.py fails the build if these literals drift from that table.
+ *
+ * Only the things a finger actually touches get a transition.  A list rebuilding
+ * under your thumb, or a label whose text just changed, must not fade: that reads as
+ * the screen being unsure of itself.
+ */
+.ghost,
+.card,
+.tile,
+.app-cell,
+.settings-row,
+.settings-back,
+.settings-entry,
+.power-square,
+.password-go,
+.password-entry {
+  transition: background-color 140ms ease-out,
+              border-color 140ms ease-out,
+              color 140ms ease-out;
+}
+
 /* -- the lock screen ---------------------------------------------------- */
 
 .lock-window {
