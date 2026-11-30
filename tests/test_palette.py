@@ -42,6 +42,65 @@ def references_in(css: str) -> set:
     return set(REFERENCE.findall(strip_comments(css)))
 
 
+def _channel(value: float) -> float:
+    """A 0..1 sRGB channel, linearised, for a WCAG contrast ratio."""
+    return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def _relative(name: str, scheme: str) -> float:
+    red, green, blue, _alpha = palette.rgba(name, scheme=scheme)
+    return 0.2126 * _channel(red) + 0.7152 * _channel(green) + 0.0722 * _channel(blue)
+
+
+def contrast(ink: str, ground: str, scheme: str) -> float:
+    """The WCAG contrast ratio between two palette entries in one scheme."""
+    first, second = _relative(ink, scheme), _relative(ground, scheme)
+    high, low = max(first, second), min(first, second)
+    return (high + 0.05) / (low + 0.05)
+
+
+class SchemeTests(unittest.TestCase):
+    def test_every_scheme_defines_exactly_the_same_keys(self) -> None:
+        # The whole trick: the stylesheet only says ``@dosh_*``, so a scheme that
+        # forgot a key would resolve to nothing and silently draw black on black.
+        keys = set(palette.PALETTE)
+        for name, table in palette.SCHEMES.items():
+            with self.subTest(scheme=name):
+                self.assertEqual(set(table), keys)
+
+    def test_every_scheme_is_well_formed(self) -> None:
+        for name, table in palette.SCHEMES.items():
+            for key, value in table.items():
+                with self.subTest(scheme=name, colour=key):
+                    self.assertTrue(value.startswith("#") or value.startswith("rgba("), value)
+                    self.assertEqual(value, value.lower())
+
+    def test_every_scheme_is_readable(self) -> None:
+        # The light scheme is shipped, and cannot be *seen* from here: contrast is the
+        # one quality of it that is checkable arithmetic, so it is checked.  4.5:1 is
+        # the WCAG AA floor for body text; 3:1 for the secondary weight.
+        for name in palette.SCHEMES:
+            with self.subTest(scheme=name):
+                self.assertGreaterEqual(contrast("fg", "aubergine_deep", name), 4.5)
+                self.assertGreaterEqual(contrast("fg_dim", "aubergine_deep", name), 3.0)
+
+    def test_css_defines_follows_the_scheme(self) -> None:
+        dark = palette.css_defines("dark")
+        light = palette.css_defines("light")
+        self.assertIn("@define-color dosh_fg #f6eef3;", dark)
+        self.assertIn("@define-color dosh_fg #2c001e;", light)
+        self.assertNotEqual(dark, light)
+
+    def test_the_translation_maps_only_what_differs(self) -> None:
+        mapping = palette.translation("dark", "light")
+        self.assertEqual(mapping["#2c001e"], "#f6f1f4")  # the ground
+        self.assertNotIn("#e95420", mapping)  # the accent is the same in both schemes
+
+    def test_an_unknown_scheme_falls_back_to_the_canonical_table(self) -> None:
+        self.assertIs(palette.table("neon"), palette.PALETTE)
+        self.assertIs(palette.table(None), palette.PALETTE)
+
+
 class PaletteTests(unittest.TestCase):
     def test_colours_are_well_formed(self) -> None:
         for name, value in palette.PALETTE.items():
@@ -63,7 +122,6 @@ class PaletteTests(unittest.TestCase):
         # frosted surfaces silently become solid again, which is exactly the thing the
         # colour exists to avoid.
         self.assertLess(palette.rgba("aubergine_glass")[3], 1.0)
-
     def test_unknown_colour_is_an_error_with_a_useful_message(self) -> None:
         with self.assertRaises(KeyError) as caught:
             palette.color("mauve")

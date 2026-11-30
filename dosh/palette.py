@@ -44,18 +44,52 @@ PALETTE: Dict[str, str] = {
     "aubergine_glass": "rgba(44, 0, 30, 0.92)",
 }
 
+#: The light scheme.  The *same keys*, which is the whole point: every ``@dosh_*``
+#: reference in ``data/gtk/dosh.css`` resolves to whatever this table says, so a scheme
+#: change is a table change and not a stylesheet change.  The names read oddly on white
+#: (``aubergine_deep`` is the pale ground) and they are kept anyway -- the keys are the
+#: API, and renaming them per scheme would be two vocabularies to keep in step.
+#:
+#: The accent does not change: Ubuntu orange is Ubuntu orange in either mode.  What
+#: changes is the ink, the ground, and the hairlines -- and `orange_soft`, which has to
+#: be *darker* here because it is used for text on a light ground rather than on a dark
+#: one.
+LIGHT: Dict[str, str] = {
+    "aubergine_deep": "#f6f1f4",  # the ground: near-white, with a mauve cast
+    "aubergine_mid": "#ffffff",  # raised surface: cards, tiles
+    "aubergine": "#772953",  # Ubuntu purple proper -- white text sits on it, so it stays
+    "aubergine_soft": "#eadfe6",  # quiet fill, hover
+    "plum": "#d5c2cf",  # hairlines, focus
+    "orange": "#e95420",  # the accent, unchanged: it belongs to Ubuntu, not to a mode
+    "orange_soft": "#c9430f",  # the accent where it must be read *on white*
+    "fg": "#2c001e",  # deep aubergine as the ink
+    "fg_dim": "#6a3b57",
+    "fg_faint": "#8d7183",
+    "shadow": "rgba(44, 0, 30, 0.18)",
+    "aubergine_glass": "rgba(246, 241, 244, 0.92)",
+}
+
+#: The schemes, by the names :mod:`dosh.appearance` stores.
+SCHEMES: Dict[str, Dict[str, str]] = {"dark": PALETTE, "light": LIGHT}
+
 #: Prefix used for the GTK ``@define-color`` names.
 CSS_PREFIX = "dosh_"
 
 
-def color(name: str) -> str:
+def table(scheme: Optional[str] = None) -> Dict[str, str]:
+    """The colour table for a scheme, or the canonical one when not told otherwise."""
+    return SCHEMES.get(str(scheme or "").strip().lower(), PALETTE)
+
+
+def color(name: str, *, scheme: Optional[str] = None) -> str:
     """The value of a palette entry, e.g. ``color("orange")``."""
+    chosen = table(scheme)
     try:
-        return PALETTE[name]
+        return chosen[name]
     except KeyError:
         raise KeyError(
             "unknown palette colour {0!r}; known: {1}".format(
-                name, ", ".join(sorted(PALETTE))
+                name, ", ".join(sorted(chosen))
             )
         ) from None
 
@@ -65,23 +99,23 @@ def css_name(name: str) -> str:
     return CSS_PREFIX + name
 
 
-def hexes(*, opaque_only: bool = True) -> FrozenSet[str]:
-    """Every hex literal in the palette (lowercase).
+def hexes(*, scheme: Optional[str] = None) -> FrozenSet[str]:
+    """Every hex literal in a scheme (lowercase).
 
-    ``opaque_only`` drops ``rgba()`` entries, which cannot appear in a place that
-    wants a bare colour (Pango markup, for instance).
+    ``rgba()`` entries are dropped, which cannot appear in a place that wants a bare
+    colour (Pango markup, for instance).
     """
-    values = (value for value in PALETTE.values() if value.startswith("#"))
+    values = (value for value in table(scheme).values() if value.startswith("#"))
     return frozenset(value.lower() for value in values)
 
 
-def rgba(name: str) -> str:
+def rgba(name: str, *, scheme: Optional[str] = None) -> str:
     """A palette entry as an ``(r, g, b, a)`` tuple, for Cairo/Pango.
 
-    Accepts ``#rrggbb`` and ``rgba(r, g, b, a)`` because both shapes live in the
-    palette above.
+    Accepts ``#rrggbb`` and ``rgba(r, g, b, a)`` because both shapes live in the tables
+    above -- and the tuple's alpha is what the one translucent entry is *for*.
     """
-    value = color(name).strip()
+    value = color(name, scheme=scheme).strip()
     if value.startswith("#"):
         raw = value[1:]
         if len(raw) == 3:
@@ -103,9 +137,33 @@ def rgba(name: str) -> str:
     raise ValueError("unsupported colour shape: {0!r}".format(value))
 
 
-def css_defines() -> str:
-    """The ``@define-color`` preamble injected ahead of every GTK stylesheet."""
+def css_defines(scheme: Optional[str] = None) -> str:
+    """The ``@define-color`` preamble injected ahead of every GTK stylesheet.
+
+    Handed the scheme in force, this is the whole of the theming: the stylesheet only
+    ever says ``@dosh_fg``, so a different table is a different look with no CSS change
+    at all.
+    """
+    chosen = table(scheme)
     lines = ["/* generated from dosh/palette.py - edit there, not here */"]
-    for name in sorted(PALETTE):
-        lines.append("@define-color {0} {1};".format(css_name(name), PALETTE[name]))
+    for name in sorted(chosen):
+        lines.append("@define-color {0} {1};".format(css_name(name), chosen[name]))
     return "\n".join(lines) + "\n"
+
+
+def translation(from_scheme: str = "dark", to_scheme: Optional[str] = None) -> Dict[str, str]:
+    """A literal-for-literal map between two schemes.
+
+    For the one stylesheet that cannot use ``@define-color``: ``data/waybar/style.css``
+    is parsed by waybar with a bare ``GtkCssProvider`` and holds the colours literally,
+    so :func:`dosh.bar.style_text` rewrites it.  Built by *key*, so a colour that is the
+    same in both schemes simply is not in the map -- and a scheme that forgot a key
+    leaves the other one's value alone rather than blanking it.
+    """
+    source = table(from_scheme)
+    target = table(to_scheme)
+    return {
+        source[name]: target[name]
+        for name in source
+        if name in target and source[name] != target[name]
+    }
