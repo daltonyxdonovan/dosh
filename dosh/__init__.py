@@ -1,12 +1,11 @@
 """dosh - a bare mobile shell for a phone that is really a terminal.
 
-dosh is deliberately small.  It owns four things and nothing else:
-
-* a top bar (waybar) with one pill that opens the notification centre,
-* a notification daemon that keeps notifications until you pin or dismiss them,
-* a notification centre,
-* a homescreen whose whole job is to launch ptyxis, lock the phone, toggle the
-  on-screen keyboard, and show Wi-Fi / Bluetooth.
+dosh is deliberately small, and it refuses to grow into a desktop.  It keeps one
+store of notifications and draws a handful of surfaces -- a top bar with a
+notification pill, a notification daemon and centre, a homescreen, an app drawer,
+a settings panel, a lock curtain and a bottom handle.  Each surface is one module,
+and the decision worth keeping is in that module's docstring rather than counted
+here, where a number would only go stale.
 
 See ``README.md`` for the phone-side install and ``docs/ARCHITECTURE.md`` for
 how the processes fit together.

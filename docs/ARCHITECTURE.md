@@ -1,6 +1,6 @@
 # How dosh fits together
 
-Five surfaces, one file, and a rule about who may write it.
+The surfaces, one store, and a rule about who may write it.
 
 ```
                   org.freedesktop.Notifications          io.dosh.Shell
@@ -195,4 +195,49 @@ a test that a toast appears once and dies on schedule. The reason to pause is
 taste: the pill already tells you, and a phone that interrupts a terminal with a
 rectangle is the thing dosh was written to avoid. Make it opt-in
 (`dosh notifyd --toasts`) rather than default.
+
+## Settings, and a value that is not dosh's
+
+`dosh/settings.py` is a `Gtk.Application` (`io.dosh.Settings`), a `top`-layer
+surface below the bar with `keyboard_mode="on-demand"` -- the one dosh surface that
+takes text, because a WPA password has to be typed and a surface that refuses the
+keyboard makes a secured network unreachable.  A `Gtk.Stack` holds a main page and a
+page behind each entry (Network, Bluetooth, Sound, Display, About): the first
+version drew both lists on one scroll, and 14 networks are taller than a phone, so
+anything added later would have landed below the fold.  Every backend call runs on a
+worker thread, and a slider only *schedules* its apply, so a drag is one `wpctl`
+call rather than a hundred.
+
+The Display page carries two values that come from two different places.
+Brightness is `dosh/device.py` (sysfs, best-effort).  The **screen timeout** is
+`dosh/screen.py`, and it is not dosh's to keep: dosh does not darken the screen --
+the port's `pu-screen` daemon does -- so the panel writes
+`~/.config/dosh/screen.json` and the daemon re-reads it.  That file is the contract
+between two processes, and its shape is the whole of it: one integer in seconds, `0`
+meaning never, a missing or unreadable file meaning "no opinion" (the daemon's own
+60 s, its fallback), and never a reading of rubbish that leaves an OLED on forever.
+
+## The app drawer
+
+`dosh/appdrawer.py` (`io.dosh.Apps`) is the one place a shell of six tiles was
+always going to lose: an installed program with no tile is an invisible program.  It
+is a `top`-layer surface below the bar -- so the pill, the keyboard and home stay
+reachable while it is up, which is the difference between a drawer and a modal --
+and it rebuilds its grid from the desktop-entry database every time it is raised.
+The discovery is `dosh/apps.py`, stdlib-only, honouring `$XDG_DATA_HOME` shadowing
+exactly as a GNOME or phosh session does.  `dosh home` closes the drawer by
+activating its `close` *action* over D-Bus, because activation is a message: a flag
+set in the client process never reaches the instance that owns the window.
+
+## The power modal
+
+`dosh/power.py` (`io.dosh.Power`) is an `overlay` surface anchored to every edge: a
+scrim, and three squares -- reboot, power off, bootloader.  It is opened by
+*holding* the power button (the port's `tools/screen-idle.py` watches `KEY_POWER`),
+and nothing in it reads the button itself.  The two systemd squares are a plain
+`systemctl` (polkit grants an active session reboot/power-off with no prompt); the
+bootloader square will usually *fail* on this image, so its failure says why -- the
+BCB write in the port's `docs/FASTBOOT.md` needs root -- rather than looking like a
+button that worked.
+
 
