@@ -182,6 +182,14 @@ Two decisions, and both are why it feels different from a timer:
 The curves and the arithmetic are pure, so they are tested with no display; `Tween`
 drives anything with an `add_tick_callback`, so a fake widget tests that too.
 
+`anim.Appear` is the one motion a surface uses to *arrive* -- a fade and a small lift --
+and the centre, the drawer and the switcher all use it, so they read as one shell
+rather than three apps that happen to share a wallpaper.  The centre also has an
+interactive dismissal: drag the sheet's header down and let go, and it either closes or
+springs back.  The header, not the whole sheet, because the sheet is a scroller and a
+drag on a scroller is a scroll; and the threshold arithmetic (`panel.should_dismiss`)
+is pure, like the lock screen's swipe.
+
 The *numbers* live in `dosh/tokens.py`, beside the radii and the type scale -- the
 durations and the allowed curve names, so "how long does a thing take" has one answer
 for the whole shell.  `tests/test_tokens.py` holds `data/gtk/dosh.css` to the same

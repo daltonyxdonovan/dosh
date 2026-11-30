@@ -163,6 +163,7 @@ server is willing to be replaced — dosh always is).
 | settings | a slider / a timeout row | volume, brightness, the screen timeout |
 | anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
 | anywhere | the handle, swiped up **further** | `dosh switch` (swipe up on the pill and keep going) |
+| centre | drag the header down | closes the sheet (a short one springs back) |
 | switcher | a card | raises that window |
 | switcher | a card's ✕ | closes that window |
 | — | **the power button**, tap | locks the session (via the port's power-key watcher; see below) |
