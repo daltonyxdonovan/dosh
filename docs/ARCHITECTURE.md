@@ -89,6 +89,40 @@ rename a temp file in, so a monitor on the file itself would miss them), plus a
 3-second poll as a safety net for filesystems where directory monitoring is not
 available. Both funnel into one debounced callback.
 
+## The battery, and why dosh draws its own
+
+`dosh/battery.py` reads `/sys/class/power_supply` and streams a waybar *custom*
+module -- the pill's shape, not waybar's `battery` module.  The reason is the
+animation: waybar's own battery has a `rotate` option, but it turns the *text* in
+90-degree steps; it cannot cycle an icon, so a charging phone could not look like it
+was charging and a nearly-empty one could not blink.  dosh has no such limit: it
+emits a JSON line every half-second, and the lines *are* the animation.
+
+It is font-safe by construction, which matters more here than anywhere: this phone
+has no Nerd Font (the bar runs `DOSH_BAR_ASCII=1`), so the bar is five block
+elements, and ASCII mode swaps them for `#`/`-`.  Nothing in the readout is a glyph
+only a patched font has -- that is the difference between an animation and a row of
+tofu.
+
+| state | when | how it looks |
+| --- | --- | --- |
+| `charging` | on the cable, taking charge | the bar fills and empties on a loop, orange |
+| `full` | charged, still on the cable | a full bar, orange |
+| `plugged` | on the cable, not charging (a charge cap, a hot cell) | quiet, secondary colour |
+| `discharging` | on battery | the honest fraction of the bar |
+| `warning` / `critical` | ≤20% / ≤10% while discharging | soft orange, then an orange blink |
+
+Two details, both about honesty.  Warning and critical are only added while
+*discharging*: a phone on a cable at 4% is being charged, and blinking at the one
+moment the owner already acted is crying wolf.  And the plug/unplug flash fires on
+*plugged-ness*, not on the state -- charging → full is a change of state but not
+something the owner did, so it must not flash.
+
+Nothing here imports gi: the watch loop is a plain `sleep`, not a `GLib` one, so the
+whole module (the reading, the drawing, and the frame arithmetic in `Animator`) is
+testable with no display, no bus and no battery -- a scratch directory stands in for
+sysfs.
+
 ## Layer shell is optional, and measured
 
 Everything that draws goes through `theme.configure_layer`, which returns

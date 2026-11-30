@@ -7,7 +7,9 @@ set of surfaces that stay out of the terminal's way.
 
 1. **A top bar** — waybar, 62px, deep Ubuntu aubergine. Tall enough to cover the
    camera punch-hole, with the clock and the battery held clear of the panel's
-   rounded corners.
+   rounded corners. The battery is the one module dosh draws itself
+   (`dosh/battery.py`), so it can animate: it fills while charging, turns Ubuntu
+   orange, blinks when it is almost dead, and marks the beat a cable goes in or out.
 2. **A pill in that bar** that opens the notification centre, where you can
    **pin** a notification (it stays, and never expires) or **dismiss** it.
 3. **A notification server**, because something has to be
@@ -176,6 +178,7 @@ dosh session [--no-bar] [--no-homescreen] [--no-handle] [--no-daemon]
 dosh terminal [-- command]                           # ptyxis
 dosh {wifi,bluetooth,osk} {on,off,toggle,status}     # radios and keyboard
 dosh lock                                            # the curtain: swipe up to open
+dosh battery [status|watch]                          # the readout, and the bar's animation
 dosh power                                           # reboot / power off / bootloader
 dosh status [--json]                                 # what everything is doing
 dosh doctor [--json]                                 # dependencies, honestly
@@ -205,6 +208,7 @@ surface can be pointed somewhere harmless.
 | `DOSH_APPS_DIRS` | the XDG data dirs | colon-separated data directories to read `.desktop` files from (the drawer) |
 | `DOSH_NET_DIR` | `/sys/class/net` | where the traffic counters are read from |
 | `DOSH_BACKLIGHT_DIR` | `/sys/class/backlight` | where the backlight device lives |
+| `DOSH_POWER_SUPPLY_DIR` | `/sys/class/power_supply` | where the battery is read from |
 | `DOSH_BAR_ASCII` | `0` | `1` uses words instead of Nerd Font glyphs |
 | `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data, user overrides, and `screen.json` |
 | `DOSH_STATE_DIR` | `~/.local/state/dosh` | the notification store |
@@ -313,6 +317,7 @@ dosh/                    the package
   lockscreen.py          the curtain: clock, date, swipe up to open
   handle.py              the bottom pill: swipe up or tap to go home
   bar.py                 the pill's data, and waybar config rendering
+  battery.py             the battery: a readout the bar animates (stdlib only)
   backends.py            Wi-Fi, Bluetooth, squeekboard, lock, terminal
   ipc.py                 io.dosh.Shell, and the store watcher
   theme.py               stylesheet injection, icons, layer shell
