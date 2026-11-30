@@ -18,7 +18,6 @@ import os
 import re
 import shlex
 import shutil
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -27,7 +26,7 @@ import gi
 gi.require_version("GLib", "2.0")
 from gi.repository import GLib  # noqa: E402
 
-from dosh import palette, paths, util  # noqa: E402
+from dosh import palette, paths, stream, util  # noqa: E402
 from dosh.ipc import POLL_SECONDS, watch_store  # noqa: E402
 from dosh.store import Note, Store, relative_time  # noqa: E402
 
@@ -116,65 +115,29 @@ def render(store: Store, *, now: Optional[float] = None) -> str:
     return json.dumps(payload(store, now=now), ensure_ascii=False)
 
 
-def _silence_stdout() -> None:
-    """Point stdout at ``/dev/null`` after a broken pipe.
-
-    Without this, CPython's exit-time flush of the broken pipe fails and the
-    process exits with status 120 — so every waybar restart would look like a
-    watcher crash to whatever is supervising dosh.
-    """
-    try:
-        descriptor = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(descriptor, sys.stdout.fileno())
-        os.close(descriptor)
-    except OSError:  # pragma: no cover - nothing sensible left to do here
-        pass
-
-
 def watch(*, state_path: Optional[str] = None, poll_seconds: float = POLL_SECONDS) -> int:
     """Stream pill updates to waybar until waybar (or the user) goes away.
 
-    Waybar reads this as a never-ending script, so the process has to die when
-    waybar does.  A closed pipe is only detectable by writing, so the fallback
-    poll re-emits the current line as a heartbeat: that is what stops a watcher
-    from outliving a waybar restart and piling up.
+    Waybar reads this as a never-ending script, so it has to die when waybar does: a
+    closed pipe is the only signal, and writing is the only way to find it -- which is
+    :class:`dosh.stream.Emitter`'s job now.  The store watcher already polls
+    (``poll_seconds``), and that poll drives the emitter's heartbeat too: an unchanged
+    line is re-sent on the same cadence, so a waybar that went away is noticed without
+    a second timer.
     """
     store = Store(state_path) if state_path else Store()
     loop = GLib.MainLoop()
-    state = {"line": None}
+    emitter = stream.Emitter(heartbeat=poll_seconds or None)
+    alive = {"yes": True}
 
-    def write(line: str) -> bool:
-        try:
-            sys.stdout.write(line + "\n")
-            sys.stdout.flush()
-        except (BrokenPipeError, OSError):
-            # waybar is gone: nothing left to update, and nobody to be updated.
-            _silence_stdout()
-            loop.quit()
-            return False
-        return True
-
-    def emit(*, heartbeat: bool = False) -> None:
+    def pump() -> None:
         store.reload_if_changed()
-        line = render(store)
-        if line == state["line"] and not heartbeat:
-            return
-        if write(line):
-            state["line"] = line
+        if not emitter.send(render(store)):
+            alive["yes"] = False
+            loop.quit()
 
-    def heartbeat() -> bool:
-        # Re-send what waybar already has; the point is to notice the pipe.
-        if state["line"] is not None:
-            emit(heartbeat=True)
-        # Must be explicit: a callback returning None removes its own source,
-        # which would make this fire once and then stop.
-        return GLib.SOURCE_CONTINUE
-
-    emit()
-    watcher = watch_store(lambda: emit(), path=store.path, poll_seconds=poll_seconds)
-    heartbeat_source = (
-        GLib.timeout_add(int(poll_seconds * 1000), heartbeat) if poll_seconds else 0
-    )
+    pump()
+    watcher = watch_store(pump, path=store.path, poll_seconds=poll_seconds)
 
     def stop() -> bool:
         loop.quit()
@@ -185,11 +148,11 @@ def watch(*, state_path: Optional[str] = None, poll_seconds: float = POLL_SECOND
     for number in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, stop)
     try:
-        loop.run()
+        # If the very first write found no waybar, there is nothing to loop for.
+        if alive["yes"]:
+            loop.run()
     finally:
         watcher.stop()
-        if heartbeat_source:
-            GLib.source_remove(heartbeat_source)
     return 0
 
 

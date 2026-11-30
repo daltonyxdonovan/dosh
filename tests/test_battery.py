@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dosh import battery
+from dosh import battery, stream
 
 
 class SupplyTree:
@@ -197,19 +197,23 @@ class PayloadTests(unittest.TestCase):
 
 
 class AnimatorTests(unittest.TestCase):
-    def test_it_sends_the_first_line(self) -> None:
+    def test_it_reports_the_current_line_every_tick(self) -> None:
+        # The Animator says what the module should *say*; whether to send it is
+        # dosh.stream's job, and the change-and-heartbeat rules are tested there.
         animator = battery.Animator(ascii_only=False)
-        self.assertIsNotNone(animator.step(battery.Reading(True, 50, "charging", True)))
-
-    def test_a_still_battery_only_heartbeats(self) -> None:
-        # Discharging at a healthy level: nothing changes, so nothing is sent until
-        # the heartbeat, which exists so a dead waybar's broken pipe is noticed.
-        animator = battery.Animator(ascii_only=False, poll_ticks=3)
         still = battery.Reading(True, 80, "discharging", False)
-        self.assertIsNotNone(animator.step(still))  # first, always
-        self.assertIsNone(animator.step(still))
-        self.assertIsNone(animator.step(still))
-        self.assertIsNotNone(animator.step(still))  # the heartbeat
+        first = animator.step(still)
+        self.assertIsInstance(first, str)
+        self.assertEqual(animator.step(still), first)  # a still battery says the same
+
+    def test_the_frame_advances_only_while_something_is_animating(self) -> None:
+        animator = battery.Animator(ascii_only=False)
+        charging = battery.Reading(True, 50, "charging", True)
+        self.assertNotEqual(animator.step(charging), animator.step(charging))
+        # A discharging battery at a healthy level is still: the same line twice.
+        still = battery.Reading(True, 80, "discharging", False)
+        animator.step(still)
+        self.assertEqual(animator.step(still), animator.step(still))
 
     def test_charging_keeps_moving(self) -> None:
         animator = battery.Animator(ascii_only=False)
@@ -284,12 +288,12 @@ class WatchTests(unittest.TestCase):
             def flush(self):  # pragma: no cover - not reached
                 pass
 
-        # The real loop would install SIGINT/SIGTERM handlers and point fd 1 at
-        # /dev/null on the way out; neither belongs in a unit test.
+        # The real loop would install SIGINT/SIGTERM handlers, and the broken-pipe
+        # guard points fd 1 at /dev/null; neither belongs in a unit test.
         with SupplyTree(capacity=50, status="Charging") as tree:
-            with mock.patch.object(battery, "_silence_stdout"), mock.patch("signal.signal"):
+            with mock.patch.object(stream, "silence_stdout"), mock.patch("signal.signal"):
                 code = battery.watch(
-                    root=str(tree.root), poll_ms=1, ascii_only=False, stream=Angry()
+                    root=str(tree.root), poll_ms=1, ascii_only=False, stdout=Angry()
                 )
         self.assertEqual(code, 0)
 

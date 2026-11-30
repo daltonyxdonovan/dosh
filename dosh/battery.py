@@ -36,13 +36,12 @@ from __future__ import annotations
 import json
 import os
 import signal
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from dosh import util
+from dosh import stream, util
 
 #: Where the kernel exports every power supply.  Overridable so tests (and a phone
 #: that names it otherwise) can point elsewhere: ``DOSH_POWER_SUPPLY_DIR``.
@@ -90,10 +89,10 @@ CHARGE_FRAMES = (1, 2, 3, 4, 5, 4, 3, 2)
 #: How many colours the critical blink alternates between (`.blink0`, `.blink1`).
 BLINK_FRAMES = 2
 
-#: How often (in ticks) an unchanged line is re-sent anyway, so a dead waybar is
+#: How often (in seconds) an unchanged line is re-sent anyway, so a dead waybar is
 #: noticed: the write fails, the pipe is broken, and the loop stops rather than
-#: outliving the bar that drew it.  ~10 s at the tick above.
-HEARTBEAT_TICKS = 20
+#: outliving the bar that drew it.
+HEARTBEAT_SECONDS = 10.0
 
 #: ``type`` values that mean "this is the wall adapter, not the battery".
 ADAPTER_TYPES = frozenset({"mains", "usb", "usb_c", "usb-c", "usb_type_c"})
@@ -357,26 +356,21 @@ def summary(reading: Reading) -> str:
 
 
 class Animator:
-    """Turns a series of readings into the lines to send, and only the ones worth it.
+    """Works out what the module should *say*: the frame, and the transition flash.
 
-    Kept separate from the loop so the behaviour that matters -- the frame advancing
-    only while something is animating, the plug/unplug flash lasting exactly one
-    frame, and a line being re-sent only when it changed (or on a slow heartbeat, so
-    a dead waybar is noticed) -- is testable without a clock or a bar.
+    It stopped deciding *whether to say it* when :mod:`dosh.stream` arrived: that rule
+    (send on change, re-send on a heartbeat, stop when the pipe is broken) is the same
+    for every streaming module, and it lives there now.  What is left is the battery's
+    own small state machine -- which frame the fill is on, and whether a cable just
+    moved -- which is why this is worth a class rather than a function.
+
+    Kept separate from the loop, too, so it can be stepped by hand in a test.
     """
 
-    def __init__(
-        self,
-        *,
-        ascii_only: Optional[bool] = None,
-        poll_ticks: int = HEARTBEAT_TICKS,
-    ) -> None:
+    def __init__(self, *, ascii_only: Optional[bool] = None) -> None:
         self.ascii_only = ascii_only
-        self.poll_ticks = max(1, int(poll_ticks))
         self._frame = 0
         self._plugged: Optional[bool] = None
-        self._last: Optional[str] = None
-        self._since = 0
 
     def _animating(self, state: str, reading: Reading) -> bool:
         if state == CHARGING:
@@ -397,38 +391,15 @@ class Animator:
         self._plugged = plugged
         return flash
 
-    def step(self, reading: Reading) -> Optional[str]:
-        """One tick: ``None`` to send nothing, else the JSON line to print."""
+    def step(self, reading: Reading) -> str:
+        """The line for this reading.  Whether to *send* it is :mod:`dosh.stream`'s job."""
         state = state_of(reading)
         flash = self._flash(state)
         if self._animating(state, reading):
             self._frame += 1
         else:
             self._frame = 0
-
-        line = render(reading, frame=self._frame, ascii_only=self.ascii_only, flash=flash)
-        changed = line != self._last
-        self._since = 0 if changed else self._since + 1
-        if changed or self._since >= self.poll_ticks:
-            self._last = line
-            self._since = 0
-            return line
-        return None
-
-
-def _silence_stdout() -> None:
-    """Point stdout at ``/dev/null`` after a broken pipe.
-
-    Without this, CPython's exit-time flush of the broken pipe fails and the process
-    exits 120 -- so a waybar restart would look like a crash to whatever supervises
-    dosh.  (The pill, in :mod:`dosh.bar`, has the same guard for the same reason.)
-    """
-    try:
-        descriptor = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(descriptor, sys.stdout.fileno())
-        os.close(descriptor)
-    except OSError:  # pragma: no cover - nothing sensible left to do here
-        pass
+        return render(reading, frame=self._frame, ascii_only=self.ascii_only, flash=flash)
 
 
 def watch(
@@ -436,7 +407,7 @@ def watch(
     root: Optional[str] = None,
     poll_ms: int = TICK_MS,
     ascii_only: Optional[bool] = None,
-    stream: Any = None,
+    stdout: Any = None,
 ) -> int:
     """Stream module updates until waybar (or the user) goes away.
 
@@ -444,9 +415,9 @@ def watch(
     this module free of gi, so the whole of it stays testable on a machine with no GTK
     (the store-backed pill, in comparison, needs a bus and a file monitor, and pays for
     it).  The pipe is the only thing that can end the loop early, and writing is the
-    only way to find out -- hence the heartbeat tick in :class:`Animator`.
+    only way to find out -- which is :class:`dosh.stream.Emitter`'s whole job now.
     """
-    out = stream if stream is not None else sys.stdout
+    emitter = stream.Emitter(stream=stdout, heartbeat=HEARTBEAT_SECONDS)
 
     def stop(_number: int, _frame: Any) -> None:
         raise SystemExit(0)
@@ -460,15 +431,8 @@ def watch(
     animator = Animator(ascii_only=ascii_only)
     try:
         while True:
-            line = animator.step(read(root))
-            if line is not None:
-                try:
-                    out.write(line + "\n")
-                    out.flush()
-                except (BrokenPipeError, OSError):
-                    # waybar is gone: nothing left to update, nobody to update.
-                    _silence_stdout()
-                    return 0
+            if not emitter.send(animator.step(read(root))):
+                return 0
             time.sleep(max(0.05, poll_ms / 1000.0))
     except KeyboardInterrupt:  # pragma: no cover - a thumb, not a test
         return 0
