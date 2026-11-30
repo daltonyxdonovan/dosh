@@ -1,7 +1,7 @@
 """The screen timeout: the one dosh setting that a *different* process reads.
 
 dosh does not darken this screen.  ``pu-screen`` does -- a root system unit in the
-port (``tools/screen-idle.py``) that watches ``/dev/input`` and turns the output off
+port (the port's ``tools/screen-idle.py``) that watches ``/dev/input`` and turns the output off
 with ``hyprctl dispatch dpms off`` after a stretch with no input.  The number it used
 was fixed at 60 s in its unit file, and a unit file is root's: a Settings tap cannot
 write one, and a panel that cannot change the thing it names is a switch that does
@@ -52,7 +52,7 @@ from dosh import paths
 SCHEMA_VERSION = 1
 
 #: The file, under :func:`dosh.paths.config_dir`.  The port's daemon keeps its own copy
-#: of the same relative path (``tools/screen-idle.py``, ``SCREEN_SETTING_RELPATH``):
+#: of the same relative path (the port's ``tools/screen-idle.py``, ``SCREEN_SETTING_RELPATH``):
 #: two names for one file, and neither may drift without the other.
 SETTING_FILE = "screen.json"
 
@@ -61,8 +61,9 @@ SETTING_FILE = "screen.json"
 NEVER = 0
 
 #: The shipped default, and it is 60 for a measured reason rather than being a round
-#: number: ``scripts/60-rootfs.sh`` writes the same 60 into dconf's ``idle-delay`` for
-#: the phosh fallback, and ``tools/screen-idle.py`` carries it as ``DEFAULT_IDLE``.
+#: number: the port's ``scripts/60-rootfs.sh`` writes the same 60 into dconf's
+#: ``idle-delay`` for the phosh fallback, and the port's ``tools/screen-idle.py``
+#: carries it as ``DEFAULT_IDLE``.
 #: Three places, one number; ``tests/test_screen.py`` fails if this one drifts.
 DEFAULT = 60
 

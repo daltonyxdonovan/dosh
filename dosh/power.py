@@ -4,7 +4,7 @@ A phone has no way to ask for these.  ``dosh`` owns the lock screen, the bar and
 homescreen, and none of them could shut the phone down, so the only ways out of a
 running session were a terminal (``systemctl reboot``) or the PMIC's own ~10 s hard
 power-off on the button.  This is the missing menu, and it is opened by **holding** the
-power button: ``pu-screen`` (tools/screen-idle.py) reads the KEY_POWER press and its
+power button: ``pu-screen`` (the port's ``tools/screen-idle.py``) reads the KEY_POWER press and its
 release, and when the button is still down after ~1.5 s it runs ``dosh power`` in the
 session.  Nothing in here reads the button.
 
@@ -24,10 +24,10 @@ password prompt to answer on a phone.
 
 The bootloader is different, and this is where honesty matters more than features.
 This device's bootloader is Google's ABL, and the way into it is documented in
-``docs/FASTBOOT.md``: write ``bootonce-bootloader`` into the Bootloader Control Block in
-the ``misc`` partition, at offset 0 (AOSP's ``struct bootloader_message.command``), and
-reset -- ABL consumes it and boots fastboot instead of the slot.  The port has done
-exactly that many times (``scripts/55-fastboot.sh``, the rescue initramfs, ``bin/pu
+the port's ``docs/FASTBOOT.md``: write ``bootonce-bootloader`` into the Bootloader Control
+Block in the ``misc`` partition, at offset 0 (AOSP's ``struct bootloader_message.command``),
+and reset -- ABL consumes it and boots fastboot instead of the slot.  The port has done
+exactly that many times (its ``scripts/55-fastboot.sh``, the rescue initramfs, ``bin/pu
 fastboot``).  That write needs **root**: ``/dev/disk/by-partlabel/misc`` is
 ``brw-rw---- root:disk`` and the session user is not in ``disk``, measured on the phone.
 So the square runs ``pu-bootloader`` -- the port's device-side helper for that documented
@@ -91,7 +91,7 @@ SYSTEMD_COMMANDS = {
 }
 
 #: The port's device-side helper for the BCB write in docs/FASTBOOT.md.  Installed by
-#: scripts/60-rootfs.sh; if it is not on this image the square says so.
+#: the port's scripts/60-rootfs.sh; if it is not on this image the square says so.
 BOOTLOADER_COMMAND = "pu-bootloader"
 
 #: ...overridable for a port whose helper is named something else.  A single command and

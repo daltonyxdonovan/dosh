@@ -7,8 +7,11 @@ Wants=dosh-bar.service
 [Service]
 Type=simple
 ExecStart=@DOSH@ home
-# The homescreen is shown at startup, so activating the unit shows it.  Run
-# `dosh home` again (or the bar's home pill) to hide it and get at your windows.
+# `dosh home` shows the homescreen, and it does not hide it again: the homescreen
+# is idempotent, because the bar's home pill and the bottom handle both mean "go
+# home" and a second tap that hid it would leave an empty screen with nothing left
+# to press.  What leaves the homescreen is launching (or switching to) a window
+# from it.  Restart=on-failure brings the unit back if it crashes.
 Restart=on-failure
 RestartSec=2
 

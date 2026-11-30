@@ -7,11 +7,11 @@ real backend rather than from a saved preference.
 
 Two things that used to be here and are deliberately not:
 
-* **A Lock tile.**  The power button locks the session (``tools/power-key.py``
-  watches the input device for ``KEY_POWER`` and calls ``loginctl lock-sessions``,
-  which is what logind's own ``HandlePowerKey=lock`` cannot do while a session
-  inhibits the key), so a tile for it was a second way to do what the hardware
-  already does.
+* **A Lock tile.**  The power button locks the session (the port's
+  ``tools/screen-idle.py`` watches the input device for ``KEY_POWER`` and calls
+  ``loginctl lock-sessions``, which is what logind's own ``HandlePowerKey=lock``
+  cannot do while a session inhibits the key), so a tile for it was a second way to
+  do what the hardware already does.
 * **A second way to launch things.**  The drawer is one tile, not a grid of
   favourites; a favourite is a thing you maintain, and the point of the drawer is
   that it needs no maintenance at all.

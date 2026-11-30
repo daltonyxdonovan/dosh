@@ -11,8 +11,8 @@ the four switches, so a compositor keybind is always one short command:
     Super+Space   dosh home
 
 ``dosh power`` has no keybind: the port opens the power modal on a *hold* of the
-power button (tools/screen-idle.py), and the subcommand exists so that path can be
-run, and demonstrated, by hand.
+power button (the port's tools/screen-idle.py), and the subcommand exists so that
+path can be run, and demonstrated, by hand.
 """
 
 from __future__ import annotations
@@ -572,8 +572,8 @@ def _cmd_power(args: argparse.Namespace) -> int:
 
     A GApplication, so a second invocation raises the running modal rather than
     stacking a second one -- the same shape as ``dosh lock`` and ``dosh apps open``.
-    The port opens it on a *hold* of the power button (tools/screen-idle.py), and
-    running it by hand is how that path is exercised.
+    The port opens it on a *hold* of the power button (the port's
+    tools/screen-idle.py), and running it by hand is how that path is exercised.
     """
     from dosh import power
 
@@ -983,7 +983,7 @@ SWITCH_ACTIONS = ("on", "off", "toggle", "status")
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dosh",
-        description="a bare mobile shell: a bar, a notification centre, and a terminal.",
+        description="a bare mobile shell for a phone that is really a terminal.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
