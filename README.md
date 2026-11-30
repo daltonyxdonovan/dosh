@@ -2,10 +2,10 @@
 
 A bare mobile shell for a phone that is really a terminal.
 
-phosh is a GNOME session wearing a phone costume. dosh is the opposite: it owns
-exactly seven things and refuses to grow.
+phosh is a GNOME session wearing a phone costume. dosh is the opposite: a small
+set of surfaces that stay out of the terminal's way.
 
-1. **A top bar** — waybar, 56px, deep Ubuntu aubergine. Tall enough to cover the
+1. **A top bar** — waybar, 62px, deep Ubuntu aubergine. Tall enough to cover the
    camera punch-hole, with the clock and the battery held clear of the panel's
    rounded corners.
 2. **A pill in that bar** that opens the notification centre, where you can
@@ -13,36 +13,45 @@ exactly seven things and refuses to grow.
 3. **A notification server**, because something has to be
    `org.freedesktop.Notifications`, and it should be the thing drawing the pill.
 4. **A homescreen** whose entire job is: launch ptyxis, raise the keyboard, open
-   the app drawer, and show Wi-Fi and Bluetooth.
+   the app drawer and Settings, show Wi-Fi, Bluetooth and the live traffic counters,
+   and get out of the way of the terminal.
 5. **An app drawer** — every application on the machine, as a grid of icons,
    discovered from the desktop entries each time it opens. It is the one thing
    dosh added after deciding it did not need a launcher: a phone whose shell is six
    tiles makes an installed program an invisible program, and the fix for that is a
    drawer, not a folder of favourites.
-6. **A lock screen** — the clock, the date, and *swipe up to open*. A curtain,
+6. **A settings panel** — the Wi-Fi networks a switch cannot choose and the
+   Bluetooth devices it cannot pair, plus volume, brightness, the screen timeout and
+   an About page. A phone running dosh alone has no phosh, so it has no settings app
+   either; a radio that can be switched on and a network that cannot be picked is a
+   switch that leads nowhere.
+7. **A lock screen** — the clock, the date, and *swipe up to open*. A curtain,
    not a password box: the phone it was written on has no keyboard, and one that
    asks for a password it cannot receive is a brick with a clock on it.
    `$DOSH_LOCK_COMMAND` hands the job to a real session locker when you want one.
    Nothing on the homescreen raises it — **the power button does** (see below).
-7. **A handle** in the bottom edge — a pill you can see, a swipe up and a tap,
+8. **A handle** in the bottom edge — a pill you can see, a swipe up and a tap,
    both of which show the homescreen. It is the one gesture that keeps a
    full-screen terminal from being a one-way door.
+9. **A power modal** — reboot, power off, and a way into the bootloader, opened by
+   *holding* the power button. Without it the only ways off a running session were a
+   terminal (`systemctl reboot`) or the PMIC's own ~10 s hard power-off.
 
-No window switcher, no settings app, no dock, no widgets. On a Pixel 8 running a
-wlroots compositor (Hyprland, sway, labwc, dwl), that is enough to live in a
-terminal with a shell that stays out of the way.
+No window switcher, no dock, no widgets. On a Pixel 8 running a wlroots compositor
+(Hyprland, sway, labwc, dwl), that is enough to live in a terminal with a shell that
+stays out of the way.
 
 ```
 ┌──────────────────────────────────────────────┐
-│ 20:18                          ⌂  🔔 2  ▮ 76% │   waybar
+│ 20:18                     ⌂  ⌨  🔔 2   ▮ 76% │   waybar
 ├──────────────────────────────────────────────┤
-│  20:18                                       │
+│  20:18                                ⚙      │
 │  Friday 20 November                          │
 │  ┌────────────────────────────────────────┐  │
 │  │  >_  Terminal                          │  │  ← ptyxis
 │  └────────────────────────────────────────┘  │
-│  [ 🔔 Notifications ]  [ ⌨ Keyboard        ]  │
-│  [ 📶 Wi-Fi   On    ]  [ ᛒ Bluetooth   On  ]  │
+│  [ 🔔 Notifications ]  [ ⇅  TX 3.7M RX 12K ]  │
+│  [ 📶 Wi-Fi    On   ]  [ ᛒ Bluetooth   On  ]  │
 │  [ ▦ Apps                                  ]  │
 │  dosh                                        │
 └──────────────────────────────────────────────┘
@@ -102,11 +111,12 @@ cat ~/.config/dosh/compositor/hyprland.conf >> ~/.config/hypr/hyprland.conf
 ```
 
 `gtk4-layer-shell` changes how dosh draws: with it, the centre is an overlay
-sheet anchored to the top and the homescreen is a full-screen layer surface that
-the compositor keeps above your windows. Without it, both are ordinary windows,
-and the rules in `data/compositor` place them the way the layers would. The app
-ids are `io.dosh.Homescreen` and `io.dosh.Panel`; `dosh doctor` says which mode
-you are in.
+sheet anchored to the top, and the homescreen, the settings panel and the app
+drawer are full-screen layer surfaces the compositor keeps above your windows.
+Without it, they are ordinary windows and the rules in `data/compositor` place
+them the way the layers would. The app ids are `io.dosh.Homescreen`,
+`io.dosh.Panel`, `io.dosh.Settings`, `io.dosh.Apps`, `io.dosh.Lock`,
+`io.dosh.Power` and `io.dosh.Handle`; `dosh doctor` says which mode you are in.
 
 If another notification server is already running (phosh's, mako, dunst,
 swaync), dosh will refuse the name and tell you who has it:
@@ -126,15 +136,20 @@ server is willing to be replaced — dosh always is).
 | bar, right | the bell pill | `dosh notify toggle` |
 | bar, right | right-click the pill | `dosh notify clear` |
 | bar, right | the home glyph | `dosh home` |
+| bar, right | the keyboard glyph | `dosh osk toggle` |
 | homescreen | Terminal | `dosh terminal` (ptyxis) |
 | homescreen | Notifications | `dosh notify toggle` |
-| homescreen | Keyboard | `dosh osk toggle` |
+| homescreen | Traffic | `dosh settings open` (the counters, and the way to the panel) |
 | homescreen | Wi-Fi / Bluetooth | `dosh wifi toggle` / `dosh bluetooth toggle` |
 | homescreen | Apps | `dosh apps open` |
+| homescreen | the gear, top right | `dosh settings open` |
 | drawer | an icon | `dosh apps launch <id>` |
 | drawer | the ✕ | `dosh home` |
+| settings | a network / a device | joins it / pairs it |
+| settings | a slider / a timeout row | volume, brightness, the screen timeout |
 | anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
-| — | **the power button** | locks the session (via `pu-power-key` on the port; see below) |
+| — | **the power button**, tap | locks the session (via the port's power-key watcher; see below) |
+| — | **the power button**, hold | `dosh power` |
 
 A phone has no keyboard, but a USB or Bluetooth one is a rescue shell when the
 on-screen keyboard is the thing that broke, so the compositor snippets also bind:
@@ -155,11 +170,13 @@ dosh home                                            # show the homescreen
 dosh apps [list] [--json]                            # what is installed (the drawer's data)
 dosh apps open                                       # the app drawer
 dosh apps launch ID                                  # start one, by id or by name
+dosh settings [open]                                 # Wi-Fi, Bluetooth, sound, screen
 dosh handle                                          # the bottom handle (swipe up to go home)
 dosh session [--no-bar] [--no-homescreen] [--no-handle] [--no-daemon]
 dosh terminal [-- command]                           # ptyxis
 dosh {wifi,bluetooth,osk} {on,off,toggle,status}     # radios and keyboard
 dosh lock                                            # the curtain: swipe up to open
+dosh power                                           # reboot / power off / bootloader
 dosh status [--json]                                 # what everything is doing
 dosh doctor [--json]                                 # dependencies, honestly
 dosh install [--force] [--systemd] [--enable] [--dbus-service]
@@ -171,19 +188,28 @@ suite keeps itself hermetic.
 
 ## Environment
 
-dosh has no config file for its own behaviour — four environment variables and
-the palette. Every path has an override, which is also how it is tested.
+dosh has no config file for its own behaviour — the environment and the palette.
+Every path has an override, which is also how it is tested, and every control that
+reaches outside dosh (a radio, a slider, the port's idle daemon) has one too, so a
+surface can be pointed somewhere harmless.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DOSH_COMMAND` | `dosh` from `$PATH`, else `python3 -m dosh` | how children re-enter dosh; parsed like a shell word, so quote a path with spaces |
 | `DOSH_TERMINAL` | `ptyxis` | what the Terminal tile launches (may carry arguments) |
 | `DOSH_OSK_COMMAND` | — | run this instead of squeekboard when it is not on the bus |
+| `DOSH_OSK_WITH_TERMINAL` | `0` | `1` raises the on-screen keyboard whenever the Terminal tile launches it |
+| `DOSH_OSK_HOOK` | — | a command to run after the keyboard is shown or hidden (a session script, not dosh's) |
 | `DOSH_LOCK_COMMAND` | — | run this instead of dosh's own lock screen (`swaylock -f`, `gtklock`, …) |
+| `DOSH_BOOTLOADER_COMMAND` | `pu-bootloader` | what the power modal's Bootloader square runs |
+| `DOSH_APPS_DIRS` | the XDG data dirs | colon-separated data directories to read `.desktop` files from (the drawer) |
+| `DOSH_NET_DIR` | `/sys/class/net` | where the traffic counters are read from |
+| `DOSH_BACKLIGHT_DIR` | `/sys/class/backlight` | where the backlight device lives |
 | `DOSH_BAR_ASCII` | `0` | `1` uses words instead of Nerd Font glyphs |
-| `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data and user overrides |
+| `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data, user overrides, and `screen.json` |
 | `DOSH_STATE_DIR` | `~/.local/state/dosh` | the notification store |
 | `DOSH_DATA_DIR` | the installed tree, else the checkout | where stylesheets and configs are read from |
+| `DOSH_DEBUG` | — | re-raise an exception from `dosh` instead of printing one line |
 | `DOSH_PYTHON` | `python3` | interpreter for `bin/dosh` |
 
 ## Design
@@ -217,9 +243,15 @@ toasts would take.
 python3 -m unittest discover -s tests -t .
 ```
 
-225 tests, about thirteen seconds. No display, no compositor and no session bus
-required: the one test that needs a bus (`tests/test_daemon.py`) starts its own
-with `dbus-run-session`, and skips itself when that or `notify-send` is missing.
+479 tests. No display, no compositor and no session bus required — but **PyGObject
+(`gi`)** is: the modules that draw GTK import it at the top, so a host without it
+cannot even *load* those test modules. The plain-Python half — the store, the
+parsers, the desktop-entry catalogue, the traffic counters, the screen-timeout file —
+runs anywhere: `python3 -m unittest tests.test_store tests.test_network
+tests.test_traffic tests.test_apps tests.test_focus tests.test_bluetooth
+tests.test_device tests.test_palette tests.test_screen`. The one test that needs a
+bus (`tests/test_daemon.py`) starts its own with `dbus-run-session`, and skips
+itself when that, `notify-send` or `gi` is missing.
 
 The suite is written to catch the things that actually broke while building
 this: a `shlex.quote` that quoted a whole command instead of each argument, a
@@ -227,31 +259,36 @@ homescreen whose natural width was 616px on a 412dp screen, a layer surface
 whose window refused to be resized by the compositor (an 824px column in the
 corner of a 1080px panel), a swipe that opened the phone on a forty-pixel
 twitch, a daemon that could not be replaced, a bare `dosh notify` with no
-`--json`, a store that kept contentless rows, and expiry that only worked when a
-daemon happened to be running.
+`--json`, a store that kept contentless rows, expiry that only worked when a
+daemon happened to be running, and a saved Wi-Fi profile that silently kept the
+wrong password (nmcli refuses the update `device wifi connect … password` asks
+for).
 
 ## What is deliberately missing
 
 In rough order of how likely it is to be missed:
 
+* **Cellular.** A `Wwan` class shaped like `Wifi`
+  (`org.freedesktop.NetworkManager`'s `WwanEnabled`) would give the Pixel 8's
+  modem a tile. The radios dosh has are Wi-Fi and Bluetooth; the modem is the one
+  it does not, and it is the gap a phone notices first.
+* **App switching.** Deliberately left to the compositor. dosh is not a WM. The
+  drawer *launches*, and `dosh/focus.py` can find — and raise — a terminal that is
+  already open, but moving between two running windows is still the compositor's
+  business, and a task switcher is the feature most likely to be added next for
+  exactly that reason.
 * **Toasts.** The pill badge is the indicator; nothing pops up. Adding them means
   a layer-shell surface anchored top that shows the newest notification for its
   expiry and hides itself — one more GTK window and one more timeout, on purpose
-  not in v1.
-* **Cellular.** A `Wwan` class shaped like `Wifi`
-  (`org.freedesktop.NetworkManager`'s `WwanEnabled`) would give the Pixel 8's
-  modem a tile.
-* **Volume and brightness.** Both are one `wpctl`/`brightnessctl` call; neither
-  is on the homescreen because the terminal is where you fix that.
-* **App switching.** Deliberately left to the compositor. dosh is not a WM. The
-  drawer *launches*; moving between what is already running is still the
-  compositor's business, and a task switcher is the feature most likely to be
-  added next for exactly that reason.
+  not in v1. `docs/ARCHITECTURE.md` already has the shape.
 * **A real lock.** `dosh lock` raises dosh's own curtain (a swipe opens the
   phone); it is not a security boundary and does not ask for a password. Point
   `DOSH_LOCK_COMMAND` at `swaylock -f`, `gtklock` or your locker of choice for a
   session lock that actually keeps people out.
 * **Screen rotation.** The compositor's business, and a terminal does not care.
+
+Volume and brightness used to head this list. They are on the Settings panel now
+(`dosh/device.py`), which is where a control that is not a tile belongs.
 
 ## Layout
 
@@ -262,9 +299,17 @@ dosh/                    the package
   store.py               the notification store (stdlib only, flock-guarded)
   notifyd.py             the org.freedesktop.Notifications server
   panel.py               the notification centre
-  homescreen.py          clock, terminal, switches, and the drawer's tile
+  homescreen.py          clock, terminal, switches, traffic, and the drawer's tile
   appdrawer.py           the app drawer: a grid of everything installed
   apps.py                desktop-entry discovery and launching (stdlib only)
+  settings.py            the settings panel: network, bluetooth, sound, screen
+  network.py             Wi-Fi by nmcli (stdlib only)
+  bluetooth.py           BlueZ by bluetoothctl (stdlib only)
+  device.py              volume (wpctl) and brightness (sysfs) (stdlib only)
+  screen.py              the screen-timeout file the port's daemon reads (stdlib only)
+  power.py               the power modal: reboot, power off, bootloader
+  traffic.py             network counters from sysfs (stdlib only)
+  focus.py               finding an open window, by hyprctl (stdlib only)
   lockscreen.py          the curtain: clock, date, swipe up to open
   handle.py              the bottom pill: swipe up or tap to go home
   bar.py                 the pill's data, and waybar config rendering
@@ -274,5 +319,5 @@ dosh/                    the package
   cli.py                 the command line
 data/                    waybar config + style, GTK css, units, compositor snippets
 tests/                   the test suite
-docs/ARCHITECTURE.md     how it fits together
+docs/                    ARCHITECTURE.md, and this repo's audit + refinement plan
 ```
