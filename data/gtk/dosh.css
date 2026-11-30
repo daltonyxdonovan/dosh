@@ -80,9 +80,11 @@
   color: @dosh_fg_faint;
 }
 
-/* -- the bottom handle -------------------------------------------------- */
+/* -- the gesture edges -------------------------------------------------- */
 
-.handle-window {
+.handle-window,
+.edge-window,
+.edge {
   background: transparent;
 }
 
