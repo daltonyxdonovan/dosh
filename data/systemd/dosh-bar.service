@@ -1,8 +1,14 @@
 [Unit]
 Description=dosh top bar (waybar)
 PartOf=graphical-session.target
-After=graphical-session.target
-Wants=dosh-notifyd.service
+# The bar maps *after* the homescreen on purpose.  Both are layer-TOP surfaces, and
+# within a layer the surface mapped last is the one on top: started the other way
+# round the homescreen covers the bar (measured on the phone -- the bar was present
+# and invisible).  `dosh session` starts them in this same order (homescreen, then
+# bar).  `Wants=` is not `Requires=`, so a homescreen that dies does not take the
+# bar with it.
+After=graphical-session.target dosh-homescreen.service
+Wants=dosh-notifyd.service dosh-homescreen.service
 
 [Service]
 Type=simple

@@ -1,8 +1,9 @@
 [Unit]
 Description=dosh homescreen
 PartOf=graphical-session.target
-After=graphical-session.target dosh-bar.service
-Wants=dosh-bar.service
+# No ordering against the bar here: the bar waits for *this* unit, not the other
+# way round (see the note in dosh-bar.service -- the bar has to map last).
+After=graphical-session.target
 
 [Service]
 Type=simple
