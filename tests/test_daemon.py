@@ -190,6 +190,10 @@ class DaemonIntegrationTests(unittest.TestCase):
         self.assertIn("io.dosh.Shell True", self.marks["owners"])
         self.assertIn("body", self.marks["capabilities"])
         self.assertIn("persistence", self.marks["capabilities"])
+        # `body` is advertised, `body-markup` is not: the store strips markup from
+        # everything a client sends, so a server that claimed to render it would be
+        # lying to every application that reads the capabilities.
+        self.assertNotIn("body-markup", self.marks["capabilities"])
         self.assertTrue(self.marks["info"].startswith("dosh/dosh/"), self.marks["info"])
 
     def test_notifications_pin_dismiss_and_expire_through_the_daemon(self) -> None:

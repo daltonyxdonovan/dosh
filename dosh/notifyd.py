@@ -40,8 +40,11 @@ CLOSED_DISMISSED = 2
 CLOSED_BY_CALL = 3
 CLOSED_UNDEFINED = 4
 
-#: What dosh can honestly claim.
-CAPABILITIES = ["actions", "body", "body-markup", "icon-static", "persistence"]
+#: What dosh can honestly claim.  No ``body-markup``: the store strips markup from
+#: everything a client sends (``store.strip_markup``), so advertising it would have
+#: clients send ``<b>bold</b>`` and dosh render ``bold``.  A capability the
+#: implementation does not honour is the one thing this file must not carry.
+CAPABILITIES = ["actions", "body", "icon-static", "persistence"]
 
 INTROSPECTION_XML = """
 <node>
