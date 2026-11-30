@@ -302,7 +302,7 @@ class CloseParsingTests(unittest.TestCase):
 class HomeClosesPanelsTests(unittest.TestCase):
     """`dosh home` gets the panels out of the way, without starting any of them."""
 
-    def test_both_panels_are_asked_to_close(self) -> None:
+    def test_every_panel_is_asked_to_close(self) -> None:
         from dosh import cli, homescreen
 
         with mock.patch.object(cli, "_close_panel", return_value=True) as close:
@@ -310,7 +310,11 @@ class HomeClosesPanelsTests(unittest.TestCase):
                 self.assertEqual(cli._cmd_home(mock.Mock()), 0)
         self.assertEqual(
             [call.args for call in close.call_args_list],
-            [("io.dosh.Apps", "/io/dosh/Apps"), ("io.dosh.Settings", "/io/dosh/Settings")],
+            [
+                ("io.dosh.Apps", "/io/dosh/Apps"),
+                ("io.dosh.Settings", "/io/dosh/Settings"),
+                ("io.dosh.Switch", "/io/dosh/Switch"),
+            ],
         )
 
     def test_the_close_action_is_activated_on_the_panels_own_path(self) -> None:
@@ -339,6 +343,50 @@ class HomeClosesPanelsTests(unittest.TestCase):
         with mock.patch.object(cli.backends, "bus", return_value=object()):
             with mock.patch.object(cli.backends, "call", return_value=(False, "no owner")):
                 self.assertFalse(cli._close_panel("io.dosh.Settings", "/io/dosh/Settings"))
+
+
+class WindowsCommandTests(CliTestCase):
+    """`dosh windows`: the switcher's data, readable from a terminal."""
+
+    def window(self):
+        from dosh import focus
+
+        return focus.Window("0xaaaacc225a10", "org.gnome.Ptyxis", "daltonyx@shiba: ~", 1)
+
+    def test_it_lists_the_open_windows(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "clients", return_value=[self.window()]):
+            code, out, _err = self.dosh_output("windows")
+        self.assertEqual(code, 0)
+        self.assertIn("org.gnome.Ptyxis", out)
+        self.assertIn("0xaaaacc225a10", out)
+
+    def test_json_carries_the_address_a_switcher_needs(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "clients", return_value=[self.window()]):
+            code, out, _err = self.dosh_output("windows", "--json")
+        self.assertEqual(code, 0)
+        rows = json.loads(out)
+        self.assertEqual(rows[0]["address"], "0xaaaacc225a10")
+        self.assertEqual(rows[0]["workspace"], 1)
+
+    def test_no_windows_is_a_success_with_a_line(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "clients", return_value=[]):
+            code, out, _err = self.dosh_output("windows")
+        self.assertEqual(code, 0)
+        self.assertIn("no windows", out)
+
+    def test_no_compositor_is_a_failure_not_a_traceback(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "clients", return_value=None):
+            code, _out, err = self.dosh_output("windows")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertIn("compositor", err)
 
 
 if __name__ == "__main__":  # pragma: no cover

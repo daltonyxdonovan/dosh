@@ -33,6 +33,7 @@
 .card,
 .tile,
 .app-cell,
+.switch-card,
 .settings-row,
 .settings-back,
 .settings-entry,
@@ -754,4 +755,66 @@
   background-color: @dosh_aubergine_mid;
   border-radius: 12px;
 }
+
+/* -- the switcher (io.dosh.Switch) -------------------------------------- *
+ *
+ * The app drawer's shape -- a full-bleed surface, so a phone with no keyboard can
+ * move between the windows it already has -- but the *cards* are window-shaped: a
+ * title you can read two of, and the app underneath it.  The ground is the same
+ * aubergine-deep as every other full-screen surface, because the switcher is one of
+ * them; only the cards differ.
+ */
+.switch-window,
+.switch {
+  background: @dosh_aubergine_deep;
+}
+
+.switch-header {
+  padding: 14px 14px 10px 26px;
+}
+
+.switch-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: @dosh_fg;
+}
+
+.switch-body {
+  padding: 0 14px 20px 14px;
+}
+
+/* A card is tappable, so it keeps a border -- the same rule the settings rows
+ * follow: on this surface everything with an edge is something you press. */
+.switch-card {
+  margin: 4px;
+  padding: 12px;
+  border-radius: 18px;
+  background: @dosh_aubergine;
+  border: 1px solid @dosh_plum;
+}
+
+.switch-card:hover {
+  background: @dosh_aubergine_soft;
+}
+
+.switch-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @dosh_fg;
+}
+
+.switch-card-app {
+  font-size: 11px;
+  color: @dosh_fg_dim;
+}
+
+/* The close cross: quiet until it is the thing you are aiming at. */
+.switch-close {
+  color: @dosh_fg_dim;
+}
+
+.switch-close:hover {
+  color: @dosh_orange;
+}
+
 

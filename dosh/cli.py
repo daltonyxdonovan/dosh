@@ -275,6 +275,7 @@ def _cmd_bar(args: argparse.Namespace) -> int:
 PANELS = (
     ("io.dosh.Apps", "/io/dosh/Apps"),
     ("io.dosh.Settings", "/io/dosh/Settings"),
+    ("io.dosh.Switch", "/io/dosh/Switch"),
 )
 
 
@@ -357,6 +358,41 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     from dosh import settings
 
     return settings.main()
+
+
+def _cmd_switch(args: argparse.Namespace) -> int:
+    """Open the switcher: the windows that are already open, one tap away."""
+    from dosh import switcher
+
+    return switcher.main()
+
+
+def _cmd_windows(args: argparse.Namespace) -> int:
+    """List the windows the compositor is showing -- the data the switcher draws.
+
+    Worth its own verb: on a phone the fastest way to find out what is *open* should
+    not be to open a surface and squint at it, and it is also how the switcher's data
+    is looked at while it is being built.
+    """
+    from dataclasses import asdict
+
+    from dosh import focus
+
+    found = focus.clients()
+    if found is None:
+        util.warn("no compositor to ask: hyprctl is not installed, or not answering")
+        return EXIT_FAIL
+    if getattr(args, "json", False):
+        print(json.dumps([asdict(window) for window in found], indent=1))
+        return EXIT_OK
+    if not found:
+        print("no windows open")
+        return EXIT_OK
+    for window in found:
+        print(
+            "{0:<22.22}  {1:<24.24}  {2}".format(window.cls, window.title, window.address)
+        )
+    return EXIT_OK
 
 
 def _cmd_apps_list(args: argparse.Namespace) -> int:
@@ -1104,6 +1140,15 @@ def build_parser() -> argparse.ArgumentParser:
         "close", help="close the panel (what `dosh home` runs)"
     )
     settings_close.set_defaults(handler=_cmd_settings_close)
+
+    switch = sub.add_parser(
+        "switch", help="the switcher: every open window, one tap away"
+    )
+    switch.set_defaults(handler=_cmd_switch)
+
+    windows = sub.add_parser("windows", help="list the open windows (what `dosh switch` draws)")
+    windows.add_argument("--json", action="store_true", help="machine-readable output")
+    windows.set_defaults(handler=_cmd_windows)
 
     session = sub.add_parser("session", help="run daemon + bar + homescreen together")
     session.add_argument("--no-bar", action="store_true")

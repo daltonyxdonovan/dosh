@@ -145,6 +145,8 @@ class StylesheetTests(unittest.TestCase):
             ".power-square",
             ".power-title",
             ".power-note",
+            ".switch-card",
+            ".switch-title",
         ):
             self.assertIn(selector, css)
 
