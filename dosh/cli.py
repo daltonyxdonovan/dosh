@@ -1,8 +1,9 @@
 """The dosh command line: one entry point for the whole shell.
 
 ``dosh <noun> <verb>`` only.  The nouns are the things dosh owns -- the
-notification server, the centre, the bar, the homescreen, the power modal -- plus
-the four switches, so a compositor keybind is always one short command:
+notification server, the centre, the bar, the homescreen, the battery module, the
+power modal -- plus the four switches, so a compositor keybind is always one short
+command:
 
     Super+Return  dosh terminal
     Super+L       dosh lock
@@ -567,6 +568,21 @@ def _cmd_lock(args: argparse.Namespace) -> int:
     return lockscreen.main()
 
 
+def _cmd_battery(args: argparse.Namespace) -> int:
+    """The battery: a plain readout, or the waybar module the bar streams.
+
+    ``watch`` never exits -- it is the ``exec`` of ``custom/dosh-battery``, and its
+    lines are what animate the readout.  It lives here rather than in
+    :mod:`dosh.bar` because it needs no store and no bus; see ``dosh/battery.py``.
+    """
+    from dosh import battery
+
+    if getattr(args, "action", None) == "watch":
+        return battery.watch()
+    print(battery.summary(battery.read()))
+    return EXIT_OK
+
+
 def _cmd_power(args: argparse.Namespace) -> int:
     """Open the power modal (reboot / power off / bootloader).
 
@@ -1115,6 +1131,21 @@ def build_parser() -> argparse.ArgumentParser:
         if name != "lock":
             entry.add_argument("action", nargs="?", default="status", choices=SWITCH_ACTIONS)
         entry.set_defaults(handler=handler)
+
+    # -- the battery ------------------------------------------------------
+    # dosh draws its own battery module (dosh/battery.py) because waybar's cannot
+    # animate; `dosh battery` is the readout by hand, `dosh battery watch` is what
+    # the bar actually runs.
+    battery_parser = sub.add_parser(
+        "battery", help="the battery: a readout, and the bar's charging animation"
+    )
+    battery_parser.set_defaults(handler=_cmd_battery)
+    battery_sub = battery_parser.add_subparsers(dest="action", metavar="<action>")
+    for name, help_text in (
+        ("status", "print the battery's state (the default)"),
+        ("watch", "stream waybar module JSON (used by the bar)"),
+    ):
+        battery_sub.add_parser(name, help=help_text).set_defaults(handler=_cmd_battery)
 
     # -- the power modal --------------------------------------------------
     # Its own noun, not a switch: it takes no on/off, and the port opens it on a
