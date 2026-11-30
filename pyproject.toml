@@ -1,0 +1,33 @@
+# dosh is run from a checkout (`./bin/dosh`), or through `dosh install`; it is
+# deliberately not a wheel.  Its data tree (the waybar config, the GTK stylesheet,
+# the systemd units, the compositor snippets) is copied into ~/.config/dosh by
+# `dosh install`, and `dosh/paths.py` reads it from there -- packaging it into a
+# wheel would give a `dosh` that starts and then cannot find its own stylesheet.
+# So this file carries *tool* configuration only: no build backend, no [project].
+#
+#   pip install ruff          (or your distro's package)
+#   ruff check .
+#   ruff format --check .
+
+[tool.ruff]
+# The tree is hand-wrapped at 100 columns, and the docstrings *are* the
+# documentation -- the linter should catch drift, not re-wrap prose.
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+# A conservative set the tree already satisfies: pycodestyle (E, W), pyflakes (F),
+# import sorting (I), and a little pyupgrade (UP).
+select = ["E", "F", "I", "W", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# A couple of test helpers mirror a real signature on one line, advisedly.
+"tests/*" = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+# The annotations are documentation, typed by hand; this is a starting point for
+# `mypy dosh`, not a gate.  gi has no stubs.
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
