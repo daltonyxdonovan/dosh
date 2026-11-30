@@ -23,10 +23,10 @@ set of surfaces that stay out of the terminal's way.
    tiles makes an installed program an invisible program, and the fix for that is a
    drawer, not a folder of favourites.
 6. **A settings panel** — the Wi-Fi networks a switch cannot choose and the
-   Bluetooth devices it cannot pair, plus volume, brightness, the screen timeout and
-   an About page. A phone running dosh alone has no phosh, so it has no settings app
-   either; a radio that can be switched on and a network that cannot be picked is a
-   switch that leads nowhere.
+   Bluetooth devices it cannot pair, plus volume, brightness, the screen timeout, the
+   colour scheme, a reduce-motion switch and an About page. A phone running dosh alone
+   has no phosh, so it has no settings app either; a radio that can be switched on and a
+   network that cannot be picked is a switch that leads nowhere.
 7. **A lock screen** — the clock, the date, and *swipe up to open*. A curtain,
    not a password box: the phone it was written on has no keyboard, and one that
    asks for a password it cannot receive is a brick with a clock on it.
@@ -160,7 +160,7 @@ server is willing to be replaced — dosh always is).
 | drawer | an icon | `dosh apps launch <id>` |
 | drawer | the ✕ | `dosh home` |
 | settings | a network / a device | joins it / pairs it |
-| settings | a slider / a timeout row | volume, brightness, the screen timeout |
+| settings | a slider / a row / a switch | volume, brightness, the screen timeout, the scheme, motion |
 | anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
 | anywhere | the handle, swiped up **further** | `dosh switch` (swipe up on the pill and keep going) |
 | centre | drag the header down | closes the sheet (a short one springs back) |
@@ -209,10 +209,11 @@ suite keeps itself hermetic.
 
 ## Environment
 
-dosh has no config file for its own behaviour — the environment and the palette.
-Every path has an override, which is also how it is tested, and every control that
-reaches outside dosh (a radio, a slider, the port's idle daemon) has one too, so a
-surface can be pointed somewhere harmless.
+dosh's behaviour is the environment, the palette, and two small settings files it owns:
+`screen.json` (the timeout the port's daemon reads) and `appearance.json` (the scheme and
+the motion switch). Every path has an override, which is also how it is tested, and every
+control that reaches outside dosh (a radio, a slider, the port's idle daemon) has one too,
+so a surface can be pointed somewhere harmless.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -261,6 +262,10 @@ and the animation durations, so a hover, a card and a page transition all move a
 same speed. `tests/test_tokens.py` holds the stylesheet to that table the way
 `tests/test_palette.py` holds it to the palette, and `dosh/anim.py` is the one tween
 every surface animates with — on GTK's frame clock, so frames land on vsync.
+
+`dosh/palette.py` holds the colours for **both schemes**, and the light table has
+exactly the same keys as the dark one — so a scheme is a table change, not a stylesheet
+change, and `dosh/appearance.py` is where the choice lives.
 
 `docs/ARCHITECTURE.md` explains how the surfaces fit together, why the
 JSON store is the source of truth rather than any one process, and what adding
@@ -328,6 +333,7 @@ bin/dosh                 run dosh from a checkout
 dosh/                    the package
   palette.py             the only place a colour lives
   tokens.py              the shape and motion vocabulary: radii, type, durations
+  appearance.py          the scheme and the motion switch, as a file
   anim.py                tweens on the GTK frame clock, and the easing curves
   stream.py              streaming JSON into waybar: the pill and the battery
   store.py               the notification store (stdlib only, flock-guarded)

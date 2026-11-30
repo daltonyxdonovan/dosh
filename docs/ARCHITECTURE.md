@@ -95,6 +95,33 @@ in `dosh/stream.py`, because the battery (`dosh/battery.py`) streams the same wa
 had grown its own copy of all three.  A new animated bar module is now a payload
 function and a loop.
 
+## Two schemes, one stylesheet
+
+`dosh/palette.py` holds two tables, and they have exactly the same keys.  That is the
+whole of the theming: every rule in `data/gtk/dosh.css` says `@dosh_fg` and never
+`#f6eef3`, so a scheme is a table the stylesheet is built against and the CSS does not
+move at all.  `dosh/appearance.py` -- a small JSON file, `screen.json`'s twin -- stores
+which one, and a surface reads it when it builds its stylesheet.
+
+One file cannot join in, and it is handled its own way: `data/waybar/style.css` is parsed
+by waybar with a bare `GtkCssProvider` and cannot use `@define-color`.  It holds the
+canonical (dark) values, and `dosh.bar.style_text` rewrites them by *key* when it renders
+the config -- so the file a user may edit stays the dark reference, and
+`tests/test_palette.py` keeps it honest.  The compositor's own colours are the
+compositor's; `hyprland-look.conf` is the opt-in for those, and dosh does not touch them.
+
+The honest limitation: a scheme change applies to surfaces *as they open*.  Each dosh
+surface is its own process and builds its stylesheet at startup, so the settings panel
+re-themes itself on the spot (it replaces the CSS provider it installed), and says out
+loud that the others will follow the next time they open.  A live broadcast is possible --
+every surface would watch the appearance file exactly as the centre watches the store --
+and is the obvious next step if it is ever missed.
+
+The light table is shipped without ever being *seen* on this machine, so the one quality
+of it that is checkable arithmetic is checked: `tests/test_palette.py` asserts the WCAG
+contrast of the ink against the ground in **both** schemes (4.5:1, the AA floor for body
+text), which is what stops an unseen palette from being an unreadable one.
+
 ## The battery, and why dosh draws its own
 
 `dosh/battery.py` reads `/sys/class/power_supply` and streams a waybar *custom*
@@ -189,6 +216,12 @@ interactive dismissal: drag the sheet's header down and let go, and it either cl
 springs back.  The header, not the whole sheet, because the sheet is a scroller and a
 drag on a scroller is a scroll; and the threshold arithmetic (`panel.should_dismiss`)
 is pure, like the lock screen's swipe.
+
+**Reduce motion** is honoured at the source rather than at each call site:
+`dosh/tokens.duration` returns zero when the switch is on, so every tween lands on its
+first frame, and `theme.apply_gtk_preferences` turns GTK's own animations off to match.
+The surfaces still *arrive* -- they just do not travel, which is exactly what someone who
+asked for less motion wants to stop seeing.
 
 The *numbers* live in `dosh/tokens.py`, beside the radii and the type scale -- the
 durations and the allowed curve names, so "how long does a thing take" has one answer
