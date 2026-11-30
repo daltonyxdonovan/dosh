@@ -156,9 +156,16 @@ def _saved_ssids(runner: Runner) -> Set[str]:
     ``device wifi list`` cannot answer this: its ``NAME`` column is the access
     point's object name (``AP[1]``), not the profile's.  So it is a second, small
     question, matched by profile name -- which nmcli sets to the SSID when it
-    creates the profile, though a user may have renamed it since.  Matching
-    loosely is safe in the only direction that matters: a miss costs one
-    redundant password prompt, never a wrong join.
+    creates the profile, though a user may have renamed it since.
+
+    The match is by name because there is nothing better to match on: nmcli 1.54
+    rejects ``802-11-wireless.ssid`` as a field here (measured on the phone,
+    ``allowed fields: NAME,UUID,TYPE,…``), so the SSID is only reachable one
+    profile at a time.  A miss is therefore possible, and it means two different
+    things to the two callers: :func:`available` loses one ``saved`` label (a
+    cosmetic miss), and :func:`connect` takes the one-command path, where a profile
+    that does exist cannot have its secret replaced -- see the note there.  Neither
+    caller can be *right* about a renamed profile; both say so rather than guessing.
     """
     rows = _rows(runner, _CONNECTIONS, COMMAND_TIMEOUT)
     if rows is None:
@@ -223,17 +230,71 @@ def current(*, run: Optional[Runner] = None) -> str:
 def connect(ssid: str, password: Optional[str] = None, *, run: Optional[Runner] = None) -> Result:
     """Join ``ssid``, with or without a ``password``; a profile is created or reused.
 
+    Two commands rather than one when the network is *already saved*, and that is not
+    belt-and-braces: ``nmcli device wifi connect SSID password PW`` cannot put a new
+    secret into a profile that already exists.  It asks NetworkManager to update the
+    stored connection with the secret it was just handed, NetworkManager refuses the
+    partial update, and the secret is dropped:
+
+        $ nmcli device wifi connect <a saved SSID> password <the right password>
+        Error: 802-11-wireless-security.key-mgmt: property is missing.
+
+    Measured on the phone (nmcli 1.54.3, 2026-11-23).  What is activated next is the
+    stored -- wrong -- password, so a saved network could have its password typed at it
+    forever and never be joined: the one case a Settings panel exists for.  A network
+    that has never been saved is unaffected, because there is nothing to update, and
+    that path stays one command.
+
+    So a saved profile goes the long way round: write the secret, then activate it.  The
+    two verbs are the ones nmcli itself would run, both are bounded, and the caller gets
+    the same :class:`Result` either way.  A :func:`_saved_ssids` lookup decides which
+    path is taken, and a lookup that fails means "not saved" -- the one-command path,
+    which is what a phone with no NetworkManager at all should try.  The lookup matches
+    on the profile's *name*, so a profile renamed from a shell would still meet the bug
+    above; that is unreachable from dosh's panel, which offers no rename, and
+    :func:`_saved_ssids` says why nmcli leaves nothing better to match on.
+
     Note what is *not* here: ``--``.  nmcli has no option terminator -- it reads
     ``--`` as a literal word and then rejects whatever follows it as "invalid
     extra argument" -- so an SSID beginning with ``-`` is protected by position
     instead: the token right after ``connect`` is the SSID, whatever it starts
-    with, and nmcli parses it as such.
+    with, and nmcli parses it as such.  The two ``connection`` verbs spell the same
+    protection ``id``, exactly as :func:`forget` does.
     """
     runner = run or util.run
+    if password and ssid in _saved_ssids(runner):
+        return _rejoin(ssid, password, runner)
     argv = [NMCLI, "device", "wifi", "connect", ssid]
     if password:
         argv += ["password", password]
     return _result(NMCLI, _call(runner, argv, CONNECT_TIMEOUT))
+
+
+def _rejoin(ssid: str, password: str, runner: Runner) -> Result:
+    """Put a new secret into an existing profile, then activate it.
+
+    ``wifi-sec.key-mgmt wpa-psk`` is written with the secret rather than left alone: it
+    is what ``device wifi connect ... password`` sets on a profile it creates, and a WPA
+    passphrase is the only kind of secret this panel has a box for.  Two results, in
+    order, so a refusal that arrives before anything happened reads as one.
+    """
+    modify = [
+        NMCLI,
+        "connection",
+        "modify",
+        "id",
+        ssid,
+        "wifi-sec.key-mgmt",
+        "wpa-psk",
+        "wifi-sec.psk",
+        password,
+    ]
+    result = _call(runner, modify, COMMAND_TIMEOUT)
+    if result.returncode != 0:
+        return _result(NMCLI, result)
+    return _result(
+        NMCLI, _call(runner, [NMCLI, "connection", "up", "id", ssid], CONNECT_TIMEOUT)
+    )
 
 
 def forget(ssid: str, *, run: Optional[Runner] = None) -> Result:

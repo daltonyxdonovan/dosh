@@ -72,6 +72,28 @@ class FakeRun:
         return answer
 
 
+# The two commands a network that is *already saved* needs, spelled out here for the same
+# reason as the three above: a change to the module shows up as a failing assertion.  A
+# profile that exists is re-joined by writing its secret and then activating it, because
+# `device wifi connect SSID password PW` cannot update an existing profile (the module's
+# `connect` docstring has the measured error).
+SAVED_PROFILES = completed(
+    CONNECTIONS, 0, "JohnsonHouse:802-11-wireless\nusb0:802-3-ethernet\n", ""
+)
+SAVED_MODIFY = [
+    "nmcli",
+    "connection",
+    "modify",
+    "id",
+    "JohnsonHouse",
+    "wifi-sec.key-mgmt",
+    "wpa-psk",
+    "wifi-sec.psk",
+    "s3cret",
+]
+SAVED_UP = ["nmcli", "connection", "up", "id", "JohnsonHouse"]
+
+
 class SplitTerseTests(unittest.TestCase):
     """The one parser everything else leans on; nmcli's escaping is the trap."""
 
@@ -196,11 +218,18 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(run.calls, [["nmcli", "device", "wifi", "connect", "Home"]])
 
     def test_with_a_password(self) -> None:
+        # A password means one question has to be answered first: is there already a
+        # profile for this SSID?  Its answer decides which of the two connect paths this
+        # command takes, and `connection show` is the only thing that can answer it
+        # (see SavedProfileTests).  Nothing here is saved, so it is one command.
         run = FakeRun(default=completed([], 0, "", ""))
         network.connect("Home", "s3cret", run=run)
         self.assertEqual(
             run.calls,
-            [["nmcli", "device", "wifi", "connect", "Home", "password", "s3cret"]],
+            [
+                CONNECTIONS,
+                ["nmcli", "device", "wifi", "connect", "Home", "password", "s3cret"],
+            ],
         )
 
     def test_an_ssid_starting_with_a_dash_is_still_an_ssid(self) -> None:
@@ -226,6 +255,82 @@ class ConnectTests(unittest.TestCase):
         result = network.connect("Home", run=FakeRun(default=FileNotFoundError("nmcli")))
         self.assertFalse(result.ok)
         self.assertIn("not installed", result.detail)
+
+
+class SavedProfileTests(unittest.TestCase):
+    """Re-joining a network that already has a profile: two commands, not one.
+
+    ``nmcli device wifi connect SSID password PW`` fails on an existing profile with
+    ``802-11-wireless-security.key-mgmt: property is missing`` (measured on the phone,
+    2026-11-23): the password that was just typed is discarded and the stored one is
+    used, so the panel could never repair a saved network -- the one case it exists for.
+    These tests pin the argv that works, and the fallbacks around it.
+    """
+
+    def test_a_saved_secured_network_writes_the_secret_then_activates(self) -> None:
+        run = FakeRun({tuple(CONNECTIONS): SAVED_PROFILES})
+        self.assertTrue(network.connect("JohnsonHouse", "s3cret", run=run).ok)
+        self.assertEqual(run.calls, [CONNECTIONS, SAVED_MODIFY, SAVED_UP])
+
+    def test_a_refused_secret_write_stops_before_activating(self) -> None:
+        # Nothing has happened yet, so a failure here must not go on to `up` and
+        # activate the profile with whatever secret it already had.
+        run = FakeRun(
+            {
+                tuple(CONNECTIONS): SAVED_PROFILES,
+                tuple(SAVED_MODIFY): completed(
+                    SAVED_MODIFY, 1, "", "Error: unknown connection 'JohnsonHouse'.\n"
+                ),
+            }
+        )
+        result = network.connect("JohnsonHouse", "s3cret", run=run)
+        self.assertFalse(result.ok)
+        self.assertIn("unknown connection", result.detail)
+        self.assertNotIn(SAVED_UP, run.calls)
+
+    def test_a_refused_activation_carries_the_tools_words(self) -> None:
+        run = FakeRun(
+            {
+                tuple(CONNECTIONS): SAVED_PROFILES,
+                tuple(SAVED_UP): completed(
+                    SAVED_UP, 4, "", "Error: Connection activation failed: Secrets were required\n"
+                ),
+            }
+        )
+        result = network.connect("JohnsonHouse", "s3cret", run=run)
+        self.assertFalse(result.ok)
+        self.assertIn("Secrets were required", result.detail)
+
+    def test_an_unsaved_network_keeps_the_one_command(self) -> None:
+        # The common case: a network with no profile is created and activated by nmcli
+        # itself, and there is nothing to update.
+        run = FakeRun(
+            {tuple(CONNECTIONS): completed(CONNECTIONS, 0, "usb0:802-3-ethernet\n", "")}
+        )
+        self.assertTrue(network.connect("NewNet", "s3cret", run=run).ok)
+        self.assertEqual(
+            run.calls,
+            [
+                CONNECTIONS,
+                ["nmcli", "device", "wifi", "connect", "NewNet", "password", "s3cret"],
+            ],
+        )
+
+    def test_a_saved_open_network_keeps_the_one_command(self) -> None:
+        # No password means no secret to write, so a lookup could not change anything
+        # and none is made: `device wifi connect` activates the profile it finds.
+        run = FakeRun({tuple(CONNECTIONS): SAVED_PROFILES})
+        network.connect("JohnsonHouse", None, run=run)
+        self.assertEqual(run.calls, [["nmcli", "device", "wifi", "connect", "JohnsonHouse"]])
+
+    def test_a_profile_lookup_that_fails_falls_back_to_one_command(self) -> None:
+        # A phone whose `connection show` will not answer must still try to join: the
+        # one-command path is the only one that can work there.
+        run = FakeRun({tuple(CONNECTIONS): completed(CONNECTIONS, 1, "", "Error: nope")})
+        network.connect("Home", "s3cret", run=run)
+        self.assertEqual(
+            run.calls[1], ["nmcli", "device", "wifi", "connect", "Home", "password", "s3cret"]
+        )
 
 
 class ForgetTests(unittest.TestCase):
