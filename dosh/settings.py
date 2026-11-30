@@ -36,9 +36,13 @@ re-litigated in a bug report:
   exactly as the homescreen does it.  `nmcli` can block for seconds on a scan and
   `bluetoothctl` for ten during a discovery; a panel that freezes mid-tap is
   indistinguishable from a panel that crashed.
+* **The Display page also carries the screen timeout** (:mod:`dosh.screen`).  That
+  value is not dosh's to keep: the port's idle daemon reads the file this page
+  writes, so the one-tap row and the row marked ``current`` are the whole of the
+  feature, and ``screen.json`` stays the contract between the two processes.
 
-The plumbing lives in :mod:`dosh.network`, :mod:`dosh.bluetooth` and
-:mod:`dosh.device`; this module is only the surface.
+The plumbing lives in :mod:`dosh.network`, :mod:`dosh.bluetooth`,
+:mod:`dosh.device` and :mod:`dosh.screen`; this module is only the surface.
 """
 
 from __future__ import annotations
@@ -51,7 +55,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from dosh import bluetooth, device, network, theme, util, widgets  # noqa: E402
+from dosh import bluetooth, device, network, screen, theme, util, widgets  # noqa: E402
 from dosh.homescreen import BAR_HEIGHT  # noqa: E402  (the panel starts below the bar)
 
 APPLICATION_ID = "io.dosh.Settings"
@@ -61,6 +65,10 @@ LAYER_NAMESPACE = "dosh-settings"
 #: phone's fonts have no Nerd Font glyphs (its session runs DOSH_BAR_ASCII=1 for
 #: exactly that reason) and a missing glyph is a tofu box.
 OPEN_NETWORK = "open"
+
+#: The word under the screen timeout that is in force.  The orange border is the
+#: affordance; the word is what makes it readable on a phone in sunlight.
+CURRENT = "current"
 
 #: The separator inside a summary (``Wi-Fi on · 14 networks``).  One character: a
 #: subtitle is a single line, and a phone ellipsizes the end of it.
@@ -506,6 +514,8 @@ class Settings(Gtk.Application):
         self.brightness_slider: Optional[Slider] = None
         self.sound_note: Optional[Gtk.Label] = None
         self.display_note: Optional[Gtk.Label] = None
+        self.screen_note: Optional[Gtk.Label] = None
+        self.screen_rows: Optional[Gtk.Box] = None
         self.about_rows: Optional[Gtk.Box] = None
         self.sheet: Optional[Gtk.Box] = None
         #: The main page's entry rows by stack page: their subtitles are live state.
@@ -682,7 +692,55 @@ class Settings(Gtk.Application):
         card.append(self.brightness_slider)
         self.display_note = self._note()
         card.append(self.display_note)
+        card.append(self._screen_timeout())
         return self._page(card)
+
+    def _screen_timeout(self) -> Gtk.Box:
+        """The screen timeout: one row per value, the one in force marked.
+
+        Not a switch -- a timeout is a *choice*, and a phone picks one by tapping the
+        number it wants.  The current value wears the orange border the connected
+        network wears, and says ``current``: this is the same statement, "the one in
+        force".  The rows are rebuilt on every read rather than toggled in place, so a
+        value written by hand into ``screen.json`` still shows as the one in force.
+        """
+        block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        block.append(widgets.label("Screen timeout", "settings-slider-title"))
+        self.screen_note = self._note()
+        block.append(self.screen_note)
+        self.screen_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        block.append(self.screen_rows)
+        return block
+
+    def _show_screen(self, seconds: Optional[int]) -> None:
+        """Mark the timeout in force, or the default when nothing could be read."""
+        if self.screen_rows is None:
+            return
+        current = screen.DEFAULT if seconds is None else int(seconds)
+        clear(self.screen_rows)
+        for value, text in screen.choices():
+            chosen = value == current
+            self.screen_rows.append(
+                row(
+                    text,
+                    CURRENT if chosen else "",
+                    on_click=lambda value=value: self._set_screen(value),
+                    css="connected" if chosen else "",
+                )
+            )
+
+    def _set_screen(self, seconds: int) -> None:
+        """A value the finger chose: write it, then show what the file now says."""
+        self._run_async(lambda: screen.write(seconds), self._after_screen)
+
+    def _after_screen(self, result: Any) -> bool:
+        ok = bool(getattr(result, "ok", False))
+        if self.screen_note is not None:
+            detail = "" if ok else (getattr(result, "detail", "") or "that did not work")
+            self.screen_note.set_label(detail)
+            self.screen_note.set_visible(bool(detail))
+        self._show_screen(screen.read())
+        return GLib.SOURCE_REMOVE
 
     def _about_page(self) -> Gtk.ScrolledWindow:
         card = self._card()
@@ -751,6 +809,7 @@ class Settings(Gtk.Application):
                 "volume": device.volume(),
                 "muted": device.muted(),
                 "brightness": device.brightness(),
+                "screen": screen.read(),
                 "about": device.about(),
             }
 
@@ -787,6 +846,7 @@ class Settings(Gtk.Application):
         self._show_summaries(result)
         self._show_sound(result.get("volume"), result.get("muted"), sound_stamp)
         self._show_display(result.get("brightness"), display_stamp)
+        self._show_screen(result.get("screen"))
         self._show_about(result.get("about") or [])
         return GLib.SOURCE_REMOVE
 
