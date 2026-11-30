@@ -348,3 +348,42 @@ About the machine this was developed on, so the next session does not re-derive 
   window-rules fallback; that is a tested path, and the phone (which has the real
   typelib) takes the other one.
 
+## The motion foundation, and what it unblocks
+
+The "make it feel smooth" pass, landed in four commits:
+
+* **`dosh/anim.py`** -- one tween, on GTK's frame clock (`add_tick_callback`), with the
+  five easing curves.  This is the enabler: every surface animates the same way, and
+  the frames land on vsync instead of against it.  The lock screen was refactored onto
+  it, so it is live rather than speculative.
+* **`dosh/tokens.py`** -- the shape and motion vocabulary (radii, type, durations,
+  curve names), with `tests/test_tokens.py` holding the stylesheet to it exactly as
+  `test_palette.py` holds it to the palette.
+* **CSS transitions** on everything a finger touches, so a hover and a press ease.
+* **`data/compositor/hyprland-look.conf`** -- opt-in rounding, blur, spring curves and
+  the workspace slide.  This is where a wlroots session's *broad* smoothness actually
+  comes from; clients cannot do it for themselves.
+
+### A switcher: the next surface, and its backend
+
+A task switcher is the last thing the README calls missing, and most of the backend is
+already there:
+
+* `dosh/focus.py` parses `hyprctl -j clients` into `Window`s and raises one
+  (`focus.focus`).  A switcher needs two more reads and one write, all `hyprctl`, all
+  pure and testable the same way: `workspaces()` (`hyprctl -j workspaces`),
+  `active_workspace()`, and a public `dispatch(*args)` -- which `focus._dispatch`
+  already is, privately.
+* The surface is a fourth `Gtk.Application` (`io.dosh.Switch`), `overlay` layer, the
+  app drawer's shape: a grid of live windows, tap to `focuswindow address:0x…`.  With
+  `dosh/anim.py` it scales in on `out_back` and fades its scrim for free.
+* The gesture that opens it, Apple-y: a swipe up and *hold* on the bottom handle.
+  `dosh/handle.py` already owns that strip and that drag, so the compositor has no say
+  in it.
+
+The real work is **window previews**.  A grid of titles is a usable v1; a grid of
+*pictures* is the Apple-y one, and that needs screencopy (a portal, or Hyprland's own
+API) -- the single biggest piece, and the reason this is a surface of its own rather
+than a polish item.
+
+
