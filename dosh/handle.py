@@ -1,14 +1,17 @@
-"""The bottom handle: swipe up to go home.
+"""The bottom handle: swipe up to go home, and keep going for the switcher.
 
-A phone with no decorations, no launcher and no window switcher still needs one
-way back to its homescreen, and the bottom edge is where a thumb looks for it. So
-this is the whole of it: a thin strip in the top layer, anchored to the bottom
-edge, with a pill you can see, a swipe up, and a tap. Both run ``dosh home``.
+A phone with no decorations and no launcher still needs one way back to its
+homescreen, and the bottom edge is where a thumb looks for it. So this is the whole of
+it: a thin strip in the top layer, anchored to the bottom edge, with a pill you can
+see, a swipe up, and a tap. A swipe up (or a tap) runs ``dosh home``; a swipe that
+*keeps going* opens the switcher (``dosh switch``) -- the one gesture a phone needs to
+move between the windows it already has.
 
-Deliberately *not* a dock, a drawer or a task switcher. dosh has no launcher, and
-this is the single gesture that keeps a full-screen terminal from being a one-way
-door -- which is what the phone was before it existed: a grey screen with no way
-out that a thumb could find.
+Deliberately *not* a dock and not a drawer. dosh has no launcher, and this is the
+single gesture that keeps a full-screen terminal from being a one-way door -- which is
+what the phone was before it existed: a grey screen with no way out that a thumb could
+find. It *does* raise the switcher, because the switcher is not a second home; it is
+the way back to a window you already had.
 
 Two details that are load-bearing:
 
@@ -43,6 +46,11 @@ SWIPE_UP = 36
 #: ...or how fast, in logical pixels per second, for a flick.
 FLICK_VELOCITY = 600.0
 
+#: How much further up a *held* drag has to travel to mean the switcher instead: swipe
+#: up, and keep going.  One gesture, two distances -- which is the only "hold" a drag
+#: tracker can offer without a timer, and it happens to read the way a thumb expects.
+SWITCH_UP = 120
+
 
 def should_go_home(offset: float, *, velocity: float = 0.0) -> bool:
     """Whether letting go opens the homescreen.
@@ -53,6 +61,16 @@ def should_go_home(offset: float, *, velocity: float = 0.0) -> bool:
     return -float(offset) >= SWIPE_UP or velocity <= -FLICK_VELOCITY
 
 
+def should_open_switcher(offset: float) -> bool:
+    """Whether a drag has gone far enough up to want the switcher.
+
+    Checked *while the finger is still down* -- unlike :func:`should_go_home`, which is
+    a release decision -- so the switcher can come up under the thumb that asked for it
+    rather than after it lifts.  Pure, for the same reason as its neighbour.
+    """
+    return -float(offset) >= SWITCH_UP
+
+
 class Handle(Gtk.Application):
     """The strip, as a GApplication -- one instance, no matter who starts it."""
 
@@ -60,6 +78,7 @@ class Handle(Gtk.Application):
         super().__init__(application_id=APPLICATION_ID)
         self.window: Optional[Gtk.Window] = None
         self._started_at = 0.0
+        self._opened = False  # the switcher has been asked for during this drag
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -107,6 +126,7 @@ class Handle(Gtk.Application):
         drag = Gtk.GestureDrag()
         drag.set_button(0)
         drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-update", self._on_drag_update)
         drag.connect("drag-end", self._on_drag_end)
         window.add_controller(drag)
 
@@ -122,8 +142,24 @@ class Handle(Gtk.Application):
 
     def _on_drag_begin(self, _gesture: Gtk.GestureDrag, _x: float, _y: float) -> None:
         self._started_at = time.monotonic()
+        self._opened = False
+
+    def _on_drag_update(self, _gesture: Gtk.GestureDrag, _x: float, y: float) -> None:
+        """Mid-drag: a long enough pull asks for the switcher, once.
+
+        Once per drag on purpose: a drag that crosses the threshold and keeps going
+        must not ask again on every update, or the switcher would be re-raised (and
+        re-animated) dozens of times on the way up.
+        """
+        if not self._opened and should_open_switcher(y):
+            self._opened = True
+            self.open_switcher()
 
     def _on_drag_end(self, _gesture: Gtk.GestureDrag, _x: float, y: float) -> None:
+        if self._opened:
+            # That drag was the switcher's; letting go of it is not also "go home".
+            self._opened = False
+            return
         elapsed = max(time.monotonic() - self._started_at, 0.001)
         if should_go_home(y, velocity=y / elapsed):
             self.go_home()
@@ -133,6 +169,9 @@ class Handle(Gtk.Application):
 
     def go_home(self) -> None:
         util.spawn_dosh("home")
+
+    def open_switcher(self) -> None:
+        util.spawn_dosh("switch")
 
 
 def main(argv: Optional[List[str]] = None) -> int:

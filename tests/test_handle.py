@@ -27,6 +27,41 @@ class HandleGestureTests(unittest.TestCase):
     def test_dragging_down_does_not_go_home(self) -> None:
         self.assertFalse(handle.should_go_home(40.0, velocity=1200.0))
 
+    def test_the_switcher_needs_a_longer_pull_than_home(self) -> None:
+        # One gesture, two distances: past SWIPE_UP is home, past SWITCH_UP is the
+        # switcher, and the switcher's threshold is the longer one.
+        self.assertGreater(handle.SWITCH_UP, handle.SWIPE_UP)
+        self.assertTrue(handle.should_go_home(-handle.SWITCH_UP))
+        self.assertFalse(handle.should_open_switcher(-handle.SWIPE_UP))
+        self.assertTrue(handle.should_open_switcher(-handle.SWITCH_UP))
+        self.assertTrue(handle.should_open_switcher(-400.0))
+
+    def test_the_switcher_needs_upward_travel_only(self) -> None:
+        self.assertFalse(handle.should_open_switcher(0.0))
+        self.assertFalse(handle.should_open_switcher(400.0))
+
+
+class SwitcherCommandTests(unittest.TestCase):
+    def test_both_new_surfaces_are_real_subcommands(self) -> None:
+        parser = cli.build_parser()
+        choices = set(parser._subparsers._group_actions[0].choices)  # noqa: SLF001
+        self.assertIn("switch", choices)
+        self.assertIn("windows", choices)
+
+    def test_the_handle_raises_the_switcher_of_the_same_session(self) -> None:
+        # The strip spawns `dosh switch`; if the verb is ever renamed, this is the
+        # test that noticed -- a gesture that runs a command that does not exist is a
+        # dead edge on the screen.
+        from unittest import mock
+
+        with mock.patch.object(handle.util, "spawn_dosh") as spawn:
+            handle.Handle().open_switcher()
+        spawn.assert_called_once_with("switch")
+
+    def test_home_closes_the_switcher_too(self) -> None:
+        names = [name for name, _path in cli.PANELS]
+        self.assertIn("io.dosh.Switch", names)
+
 
 class HandleCommandTests(unittest.TestCase):
     def test_the_handle_is_a_real_subcommand(self) -> None:
