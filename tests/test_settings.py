@@ -15,6 +15,14 @@ import unittest
 from dosh import bluetooth, device, network, settings, traffic
 
 
+class AppearanceEntryTests(unittest.TestCase):
+    def test_appearance_is_on_the_settings_main_page(self) -> None:
+        self.assertIn(("appearance", "Appearance"), settings.ENTRIES)
+
+    def test_the_page_has_a_title(self) -> None:
+        self.assertEqual(settings.PAGE_TITLES["appearance"], "Appearance")
+
+
 class AccessPoint:
     """A stand-in for dosh.network.AccessPoint, with the same field names."""
 
@@ -186,10 +194,10 @@ class SliderEchoTests(unittest.TestCase):
 class PageTests(unittest.TestCase):
     """The main page's table: five entries, in the order they are drawn."""
 
-    def test_the_main_page_lists_the_five_things_in_order(self) -> None:
+    def test_the_main_page_lists_the_six_things_in_order(self) -> None:
         self.assertEqual(
             [page for page, _title in settings.ENTRIES],
-            ["network", "bluetooth", "sound", "display", "about"],
+            ["network", "bluetooth", "sound", "display", "appearance", "about"],
         )
 
     def test_every_entry_has_a_heading_and_the_main_page_says_settings(self) -> None:

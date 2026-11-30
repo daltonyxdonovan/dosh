@@ -55,7 +55,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from dosh import bluetooth, device, network, screen, theme, util, widgets  # noqa: E402
+from dosh import appearance, bluetooth, device, network, screen, theme, util, widgets  # noqa: E402
 from dosh.homescreen import BAR_HEIGHT  # noqa: E402  (the panel starts below the bar)
 
 APPLICATION_ID = "io.dosh.Settings"
@@ -81,6 +81,7 @@ ENTRIES = (
     ("bluetooth", "Bluetooth"),
     ("sound", "Sound"),
     ("display", "Display"),
+    ("appearance", "Appearance"),
     ("about", "About"),
 )
 
@@ -516,6 +517,9 @@ class Settings(Gtk.Application):
         self.display_note: Optional[Gtk.Label] = None
         self.screen_note: Optional[Gtk.Label] = None
         self.screen_rows: Optional[Gtk.Box] = None
+        self.scheme_rows: Optional[Gtk.Box] = None
+        self.motion_switch: Optional[Toggle] = None
+        self.appearance_note: Optional[Gtk.Label] = None
         self.about_rows: Optional[Gtk.Box] = None
         self.sheet: Optional[Gtk.Box] = None
         #: The main page's entry rows by stack page: their subtitles are live state.
@@ -627,6 +631,7 @@ class Settings(Gtk.Application):
         self.stack.add_named(self._page(self.bt_section), "bluetooth")
         self.stack.add_named(self._sound_page(), "sound")
         self.stack.add_named(self._display_page(), "display")
+        self.stack.add_named(self._appearance_page(), "appearance")
         self.stack.add_named(self._about_page(), "about")
         return self.stack
 
@@ -742,6 +747,83 @@ class Settings(Gtk.Application):
         self._show_screen(screen.read())
         return GLib.SOURCE_REMOVE
 
+    def _appearance_page(self) -> Gtk.ScrolledWindow:
+        """The two things that change how the shell *looks*: the scheme, and motion.
+
+        Not radios and checkboxes -- the same rows the screen timeout uses, and the same
+        switch mute uses -- because it is the same panel, and because the scheme that is
+        in force gets the orange border the connected network has: one convention for
+        "this is the one selected" across every page.
+        """
+        card = self._card()
+        card.append(widgets.label("Scheme", "settings-slider-title"))
+        self.scheme_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        card.append(self.scheme_rows)
+        card.append(
+            widgets.label(
+                "other surfaces pick this up when they next open",
+                "settings-row-detail",
+            )
+        )
+
+        motion = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        motion.append(widgets.label("Reduce motion", "settings-slider-title"))
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        motion.append(spacer)
+        self.motion_switch = Toggle(on_set=self._set_reduce_motion)
+        motion.append(self.motion_switch)
+        card.append(motion)
+        card.append(
+            widgets.label(
+                "turns off dosh's own animations, and GTK's",
+                "settings-row-detail",
+            )
+        )
+
+        self.appearance_note = self._note()
+        card.append(self.appearance_note)
+        return self._page(card)
+
+    def _show_appearance(self, settings: appearance.Settings) -> None:
+        """Mark the scheme in force, and set the motion switch, from the file."""
+        if self.scheme_rows is not None:
+            clear(self.scheme_rows)
+            for name in appearance.SCHEMES:
+                chosen = name == settings.scheme
+                self.scheme_rows.append(
+                    row(
+                        name.capitalize(),
+                        CURRENT if chosen else "",
+                        on_click=lambda name=name: self._set_scheme(name),
+                        css="connected" if chosen else "",
+                    )
+                )
+        if self.motion_switch is not None:
+            self.motion_switch.set_state(settings.reduce_motion)
+
+    def _set_scheme(self, name: str) -> None:
+        self._after_appearance(appearance.write(scheme=name))
+
+    def _set_reduce_motion(self, wanted: bool) -> None:
+        self._after_appearance(appearance.write(reduce_motion=wanted))
+
+    def _after_appearance(self, result: Any) -> None:
+        """Report a refusal, and otherwise re-theme *this* panel on the spot.
+
+        Only this panel: every other surface is its own process, and reads the scheme
+        when it builds its stylesheet.  That is why the page says so out loud instead of
+        pretending the change is instant everywhere.
+        """
+        ok = bool(getattr(result, "ok", False))
+        if self.appearance_note is not None:
+            detail = "" if ok else (getattr(result, "detail", "") or "that did not work")
+            self.appearance_note.set_label(detail)
+            self.appearance_note.set_visible(bool(detail))
+        if ok:
+            theme.install_css()
+        self._show_appearance(appearance.read())
+
     def _about_page(self) -> Gtk.ScrolledWindow:
         card = self._card()
         self.about_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -847,6 +929,7 @@ class Settings(Gtk.Application):
         self._show_sound(result.get("volume"), result.get("muted"), sound_stamp)
         self._show_display(result.get("brightness"), display_stamp)
         self._show_screen(result.get("screen"))
+        self._show_appearance(appearance.read())
         self._show_about(result.get("about") or [])
         return GLib.SOURCE_REMOVE
 
