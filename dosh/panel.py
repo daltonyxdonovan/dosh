@@ -14,6 +14,7 @@ Design notes worth keeping:
 
 from __future__ import annotations
 
+import time
 from typing import Callable, List, Optional
 
 import gi
@@ -23,7 +24,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from dosh import ipc, theme, widgets  # noqa: E402
+from dosh import anim, ipc, theme, tokens, widgets  # noqa: E402
 from dosh.store import Note, Store, relative_time  # noqa: E402
 
 APPLICATION_ID = "io.dosh.Panel"
@@ -44,6 +45,24 @@ MAX_SHEET_FRACTION = 0.85
 #: centre must never do.
 SHEET_MARGIN_SIDE = 0
 SHEET_MARGIN_TOP = 0
+
+#: How far down the sheet has to be dragged before letting go dismisses it, in logical
+#: pixels: about a thumb's travel, and well short of the sheet's own height, so a
+#: mis-drag is felt rather than committed.
+DISMISS_TRAVEL = 90
+
+#: ...or how fast downwards, in logical pixels per second, for a short flick to count.
+DISMISS_VELOCITY = 700.0
+
+
+def should_dismiss(offset: float, *, velocity: float = 0.0) -> bool:
+    """Whether letting go *here*, at *this* speed, closes the centre.
+
+    ``offset`` is the gesture's own y offset, so *down* is positive.  Pure, for the
+    same reason the lock screen's ``should_unlock`` is: the gesture is then testable
+    without a compositor.
+    """
+    return float(offset) >= DISMISS_TRAVEL or velocity >= DISMISS_VELOCITY
 
 
 def meta_line(note: Note, *, now: Optional[float] = None) -> str:
@@ -148,6 +167,10 @@ class Panel(Gtk.Application):
         self._watcher: Optional[ipc.StoreWatcher] = None
         self._age_source = 0
         self._last_digest = ""
+        self.sheet: Optional[Gtk.Box] = None
+        self._appear: Optional[anim.Appear] = None
+        self._spring: Optional[anim.Tween] = None
+        self._drag_started = 0.0
 
     # -- application lifecycle -------------------------------------------
 
@@ -159,13 +182,14 @@ class Panel(Gtk.Application):
         """Toggle: tapping the pill opens the sheet, tapping it again closes it."""
         window = self._build()
         if window.get_visible():
-            window.set_visible(False)
-            self._stop_watcher()
+            self._on_close()
             return
         self.refresh(force=True)
         window.set_visible(True)
         window.present()
         self._start_watcher()
+        if self._appear is not None:
+            self._appear.play()
 
     def _stop_watcher(self) -> None:
         if self._watcher is not None:
@@ -190,7 +214,11 @@ class Panel(Gtk.Application):
             namespace=LAYER_NAMESPACE,
             layer="overlay",
             anchors=("top", "left", "right"),
-            margins={"top": SHEET_MARGIN_TOP, "left": SHEET_MARGIN_SIDE, "right": SHEET_MARGIN_SIDE},
+            margins={
+                "top": SHEET_MARGIN_TOP,
+                "left": SHEET_MARGIN_SIDE,
+                "right": SHEET_MARGIN_SIDE,
+            },
             exclusive_zone=-1,
             keyboard_mode="none",
         )
@@ -211,6 +239,8 @@ class Panel(Gtk.Application):
         self.scroller.set_child(self.list_box)
         sheet.append(self.scroller)
         window.set_child(sheet)
+        self.sheet = sheet
+        self._appear = anim.Appear(sheet)
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
@@ -239,7 +269,53 @@ class Panel(Gtk.Application):
         header.append(
             widgets.icon_button("close", tooltip="Close", on_click=self._on_close)
         )
+        # Drag the sheet down to dismiss it, from the header: the one part of the sheet
+        # that is not a scroller, so a drag here can never be a scroll.
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-update", self._on_drag_update)
+        drag.connect("drag-end", self._on_drag_end)
+        header.add_controller(drag)
         return header
+
+    # -- the dismiss gesture ---------------------------------------------
+
+    def _on_drag_begin(self, _gesture: Gtk.GestureDrag, _x: float, _y: float) -> None:
+        self._drag_started = time.monotonic()
+
+    def _on_drag_update(self, _gesture: Gtk.GestureDrag, _x: float, y: float) -> None:
+        """Follow the finger *down*; a drag up does nothing, the sheet is already up."""
+        if self._spring is not None:
+            self._spring.cancel()
+            self._spring = None
+        if self.sheet is not None:
+            self.sheet.set_margin_top(int(max(0.0, y)))
+
+    def _on_drag_end(self, _gesture: Gtk.GestureDrag, _x: float, y: float) -> None:
+        elapsed = max(time.monotonic() - self._drag_started, 0.001)
+        if should_dismiss(y, velocity=y / elapsed):
+            self._on_close()
+            return
+        self._spring_back()
+
+    def _spring_back(self) -> None:
+        """Ease the sheet back to the top when a drag did not dismiss it."""
+        if self.sheet is None:
+            return
+        if self._spring is not None:
+            self._spring.cancel()
+        self._spring = anim.Tween(
+            self.sheet,
+            start=float(self.sheet.get_margin_top()),
+            end=0.0,
+            duration_ms=tokens.duration("fast"),
+            easing_name="out_cubic",
+            on_frame=self._slide,
+        )
+
+    def _slide(self, value: float) -> None:
+        if self.sheet is not None:
+            self.sheet.set_margin_top(int(max(0.0, value)))
 
     def _on_key(
         self, _controller: Gtk.EventControllerKey, keyval: int, _code: int, _state: int
@@ -333,6 +409,12 @@ class Panel(Gtk.Application):
         self.refresh(force=True)
 
     def _on_close(self, _button: Optional[Gtk.Button] = None) -> None:
+        """Close -- and put the sheet back square, whatever a drag left it at."""
+        if self._spring is not None:
+            self._spring.cancel()
+            self._spring = None
+        if self._appear is not None:
+            self._appear.settle()
         if self.window is not None:
             self.window.set_visible(False)
         self._stop_watcher()

@@ -169,3 +169,65 @@ class Tween:
         if self._handler:
             self.widget.remove_tick_callback(self._handler)
             self._handler = 0
+
+
+#: How far a surface lifts as it fades in, in logical pixels.  Small: this is a surface
+#: arriving, not a card being thrown.
+APPEAR_RISE = 24
+
+
+class Appear:
+    """The one "a surface arrived" motion: a fade, and a small lift.
+
+    Every dosh surface that appears over something -- the notification centre, the app
+    drawer, the switcher -- moves this way, so they read as one shell rather than three
+    apps.  It takes anything with ``set_opacity`` and ``set_margin_top``, which is how
+    a fake widget tests it and how it needs no GTK to import.
+    """
+
+    def __init__(
+        self,
+        widget,
+        *,
+        rise: int = APPEAR_RISE,
+        duration_ms: Optional[int] = None,
+        easing_name: Optional[str] = None,
+    ) -> None:
+        self.widget = widget
+        self.rise = rise
+        self.duration_ms = (
+            tokens.duration("normal") if duration_ms is None else int(duration_ms)
+        )
+        self.easing_name = easing_name or tokens.DEFAULT_EASING
+        self._tween: Optional[Tween] = None
+
+    def play(self) -> None:
+        """Fade and lift the widget in, on the frame clock."""
+        self.cancel()
+        self.widget.set_opacity(0.0)
+        self.widget.set_margin_top(self.rise)
+        self._tween = Tween(
+            self.widget,
+            start=0.0,
+            end=1.0,
+            duration_ms=self.duration_ms,
+            easing_name=self.easing_name,
+            on_frame=self._frame,
+        )
+
+    def _frame(self, value: float) -> None:
+        self.widget.set_opacity(max(0.0, min(1.0, value)))
+        # Clamped at zero: GTK margins cannot be negative, and `out_back` (or any
+        # curve that overshoots) would ask for exactly that on the last frame.
+        self.widget.set_margin_top(int(max(0.0, (1.0 - value) * self.rise)))
+
+    def settle(self) -> None:
+        """Put it back fully shown and square, ready for the next time."""
+        self.cancel()
+        self.widget.set_opacity(1.0)
+        self.widget.set_margin_top(0)
+
+    def cancel(self) -> None:
+        if self._tween is not None:
+            self._tween.cancel()
+            self._tween = None

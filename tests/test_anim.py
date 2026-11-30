@@ -166,6 +166,64 @@ class TweenTests(unittest.TestCase):
         self.assertEqual(len(self.done), 1)
 
 
+class FakeActor(FakeWidget):
+    """A widget with the two methods :class:`dosh.anim.Appear` actually calls."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opacity = 1.0
+        self.margin_top = 0
+
+    def set_opacity(self, value: float) -> None:
+        self.opacity = value
+
+    def set_margin_top(self, value: int) -> None:
+        self.margin_top = value
+
+
+class AppearTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.actor = FakeActor()
+        self.clock = FakeClock()
+
+    def test_it_starts_invisible_and_lifted(self) -> None:
+        appear = anim.Appear(self.actor, rise=24, duration_ms=200)
+        appear.play()
+        self.assertEqual(self.actor.opacity, 0.0)
+        self.assertEqual(self.actor.margin_top, 24)
+        self.assertEqual(len(self.actor.callbacks), 1)  # a tween is running
+
+    def test_it_ends_opaque_and_square(self) -> None:
+        appear = anim.Appear(self.actor, rise=24, duration_ms=200)
+        appear.play()
+        self.actor.frame(self.clock)  # the first frame is the origin
+        self.clock.now = 250_000  # past the duration
+        self.actor.frame(self.clock)
+        self.assertEqual(self.actor.opacity, 1.0)
+        self.assertEqual(self.actor.margin_top, 0)
+
+    def test_settle_resets_it_without_animating(self) -> None:
+        appear = anim.Appear(self.actor)
+        appear.play()
+        appear.settle()
+        self.assertEqual((self.actor.opacity, self.actor.margin_top), (1.0, 0))
+        self.assertEqual(self.actor.callbacks, {})
+
+    def test_the_default_duration_is_a_token(self) -> None:
+        self.assertEqual(anim.Appear(self.actor).duration_ms, tokens.duration("normal"))
+
+    def test_the_lift_never_asks_for_a_negative_margin(self) -> None:
+        # `out_back` overshoots past 1.0, and GTK margins cannot be negative; the
+        # clamp is what stops the last frame raising from inside the frame callback.
+        appear = anim.Appear(self.actor, rise=24, duration_ms=100, easing_name="out_back")
+        appear.play()
+        for step in range(1, 12):
+            self.clock.now = step * 20_000
+            self.actor.frame(self.clock)
+            self.assertGreaterEqual(self.actor.margin_top, 0)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
 

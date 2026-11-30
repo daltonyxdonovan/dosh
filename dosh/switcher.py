@@ -27,7 +27,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
-from dosh import anim, focus, theme, tokens, util, widgets  # noqa: E402
+from dosh import anim, focus, theme, util, widgets  # noqa: E402
 
 APPLICATION_ID = "io.dosh.Switch"
 LAYER_NAMESPACE = "dosh-switch"
@@ -108,11 +108,6 @@ def card(
     return box
 
 
-#: How far the sheet lifts as it fades in, in logical pixels.  Small: this is a
-#: surface arriving, not a card being thrown.
-RISE = 24
-
-
 class Switcher(Gtk.Application):
     """The switcher, as a GApplication so ``dosh switch`` toggles it."""
 
@@ -121,7 +116,7 @@ class Switcher(Gtk.Application):
         self.window: Optional[Gtk.Window] = None
         self.content: Optional[Gtk.Widget] = None
         self.scroller: Optional[Gtk.ScrolledWindow] = None
-        self._tween: Optional[anim.Tween] = None
+        self._appear: Optional[anim.Appear] = None
 
     # -- application lifecycle -------------------------------------------
 
@@ -144,7 +139,8 @@ class Switcher(Gtk.Application):
         self._fill()
         window.set_visible(True)
         window.present()
-        self._appear()
+        if self._appear is not None:
+            self._appear.play()
 
     # -- building --------------------------------------------------------
 
@@ -183,6 +179,7 @@ class Switcher(Gtk.Application):
         window.set_child(root)
         self.content = root
         self.scroller = scroller
+        self._appear = anim.Appear(root)
         self.window = window
         return window
 
@@ -251,44 +248,12 @@ class Switcher(Gtk.Application):
         self.hide()
         util.spawn_dosh("home")
 
-    # -- motion ----------------------------------------------------------
-
-    def _appear(self) -> None:
-        """Fade and lift the sheet in, on the frame clock (see :mod:`dosh.anim`)."""
-        if self.content is None:
-            return
-        self._cancel()
-        self.content.set_opacity(0.0)
-        self.content.set_margin_top(RISE)
-        self._tween = anim.Tween(
-            self.content,
-            start=0.0,
-            end=1.0,
-            duration_ms=tokens.duration("normal"),
-            easing_name="out_cubic",
-            on_frame=self._rise,
-        )
-
-    def _rise(self, value: float) -> None:
-        """One frame: the opacity, and the lift, from the same eased value."""
-        if self.content is None:
-            return
-        self.content.set_opacity(max(0.0, min(1.0, value)))
-        self.content.set_margin_top(int(max(0.0, (1.0 - value) * RISE)))
-
-    def _cancel(self) -> None:
-        if self._tween is not None:
-            self._tween.cancel()
-            self._tween = None
-
     def hide(self) -> None:
         """Hide, not destroy: reopening is instant and the grid keeps its shape."""
-        self._cancel()
+        if self._appear is not None:
+            self._appear.settle()
         if self.window is not None:
             self.window.set_visible(False)
-        if self.content is not None:
-            self.content.set_opacity(1.0)
-            self.content.set_margin_top(0)
 
 
 def main(argv: Optional[List[str]] = None) -> int:

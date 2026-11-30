@@ -34,7 +34,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
-from dosh import apps, theme, util, widgets  # noqa: E402
+from dosh import anim, apps, theme, util, widgets  # noqa: E402
 from dosh.homescreen import BAR_HEIGHT  # noqa: E402  (the drawer starts below the bar)
 
 APPLICATION_ID = "io.dosh.Apps"
@@ -134,6 +134,7 @@ class AppDrawer(Gtk.Application):
         self.window: Optional[Gtk.Window] = None
         self.scroller: Optional[Gtk.ScrolledWindow] = None
         self._columns = MIN_COLUMNS
+        self._appear: Optional[anim.Appear] = None
 
     # -- application lifecycle -------------------------------------------
 
@@ -162,6 +163,8 @@ class AppDrawer(Gtk.Application):
         self._fill()
         window.set_visible(True)
         window.present()
+        if self._appear is not None:
+            self._appear.play()
 
     # -- building --------------------------------------------------------
 
@@ -201,6 +204,7 @@ class AppDrawer(Gtk.Application):
 
         window.set_child(root)
         self.scroller = scroller
+        self._appear = anim.Appear(root)
         self.window = window
         return window
 
@@ -277,6 +281,8 @@ class AppDrawer(Gtk.Application):
 
     def hide(self) -> None:
         """Hide, not destroy: reopening is instant and the window keeps its size."""
+        if self._appear is not None:
+            self._appear.settle()
         if self.window is not None:
             self.window.set_visible(False)
 
