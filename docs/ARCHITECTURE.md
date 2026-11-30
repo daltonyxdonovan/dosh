@@ -295,6 +295,26 @@ exactly as a GNOME or phosh session does.  `dosh home` closes the drawer by
 activating its `close` *action* over D-Bus, because activation is a message: a flag
 set in the client process never reaches the instance that owns the window.
 
+## The switcher
+
+`dosh/switcher.py` (`io.dosh.Switch`) is the app drawer's twin, and it exists for the
+same reason the drawer does: a phone whose shell is six tiles makes an installed
+program invisible, and a phone with no keyboard makes an *open* program unreachable.
+It is an `overlay` surface with a scrim, a `Gtk.FlowBox` of cards, and -- the one part
+that is not a re-run of the drawer -- a tap that calls `focus.raise_window`, which
+focuses the window *and* shows the workspace it lives on, because Hyprland's
+focuswindow does not change which workspace is on screen.
+
+The backend is all in `dosh/focus.py`, and it is pure: `clients`, `workspaces`,
+`active_workspace`, and a now-public `dispatch`.  The grid is rebuilt from a snapshot
+every time the sheet opens, so a window opened a second ago is already on it.
+
+It arrives with a fade and a lift, driven by `dosh/anim.py` like everything else, and
+the gesture is the handle's: swipe up for home, swipe up *further* for the switcher --
+one drag, two distances, no timer and no second gesture grammar to learn.  What is not
+here yet is window *previews*: a grid of titles is the honest v1, and pictures need
+screencopy, which is a portal or a compositor API and a surface's worth of work.
+
 ## The power modal
 
 `dosh/power.py` (`io.dosh.Power`) is an `overlay` surface anchored to every edge: a

@@ -38,6 +38,9 @@ set of surfaces that stay out of the terminal's way.
 9. **A power modal** — reboot, power off, and a way into the bootloader, opened by
    *holding* the power button. Without it the only ways off a running session were a
    terminal (`systemctl reboot`) or the PMIC's own ~10 s hard power-off.
+10. **A switcher** — a grid of the windows already open, for the one thing a phone
+    with no keyboard could not do at all: move between them. Swipe up on the handle
+    and keep going, or `dosh switch`.
 
 No window switcher, no dock, no widgets. On a Pixel 8 running a wlroots compositor
 (Hyprland, sway, labwc, dwl), that is enough to live in a terminal with a shell that
@@ -125,8 +128,9 @@ sheet anchored to the top, and the homescreen, the settings panel and the app
 drawer are full-screen layer surfaces the compositor keeps above your windows.
 Without it, they are ordinary windows and the rules in `data/compositor` place
 them the way the layers would. The app ids are `io.dosh.Homescreen`,
-`io.dosh.Panel`, `io.dosh.Settings`, `io.dosh.Apps`, `io.dosh.Lock`,
-`io.dosh.Power` and `io.dosh.Handle`; `dosh doctor` says which mode you are in.
+`io.dosh.Panel`, `io.dosh.Settings`, `io.dosh.Apps`, `io.dosh.Switch`,
+`io.dosh.Lock`, `io.dosh.Power` and `io.dosh.Handle`; `dosh doctor` says which mode
+you are in.
 
 If another notification server is already running (phosh's, mako, dunst,
 swaync), dosh will refuse the name and tell you who has it:
@@ -158,6 +162,9 @@ server is willing to be replaced — dosh always is).
 | settings | a network / a device | joins it / pairs it |
 | settings | a slider / a timeout row | volume, brightness, the screen timeout |
 | anywhere | the bottom handle | `dosh home` (swipe up on the pill, or tap it) |
+| anywhere | the handle, swiped up **further** | `dosh switch` (swipe up on the pill and keep going) |
+| switcher | a card | raises that window |
+| switcher | a card's ✕ | closes that window |
 | — | **the power button**, tap | locks the session (via the port's power-key watcher; see below) |
 | — | **the power button**, hold | `dosh power` |
 
@@ -181,6 +188,8 @@ dosh apps [list] [--json]                            # what is installed (the dr
 dosh apps open                                       # the app drawer
 dosh apps launch ID                                  # start one, by id or by name
 dosh settings [open]                                 # Wi-Fi, Bluetooth, sound, screen
+dosh switch                                          # the switcher: every open window
+dosh windows [--json]                                # what is open (the switcher's data)
 dosh handle                                          # the bottom handle (swipe up to go home)
 dosh session [--no-bar] [--no-homescreen] [--no-handle] [--no-daemon]
 dosh terminal [-- command]                           # ptyxis
@@ -290,11 +299,6 @@ In rough order of how likely it is to be missed:
   (`org.freedesktop.NetworkManager`'s `WwanEnabled`) would give the Pixel 8's
   modem a tile. The radios dosh has are Wi-Fi and Bluetooth; the modem is the one
   it does not, and it is the gap a phone notices first.
-* **App switching.** Deliberately left to the compositor. dosh is not a WM. The
-  drawer *launches*, and `dosh/focus.py` can find — and raise — a terminal that is
-  already open, but moving between two running windows is still the compositor's
-  business, and a task switcher is the feature most likely to be added next for
-  exactly that reason.
 * **Toasts.** The pill badge is the indicator; nothing pops up. Adding them means
   a layer-shell surface anchored top that shows the newest notification for its
   expiry and hides itself — one more GTK window and one more timeout, on purpose
@@ -307,6 +311,13 @@ In rough order of how likely it is to be missed:
 
 Volume and brightness used to head this list. They are on the Settings panel now
 (`dosh/device.py`), which is where a control that is not a tile belongs.
+
+App switching used to be here too, and it was the loudest omission: a phone with no
+keyboard had no way to move between its windows at all. It is `dosh switch` now — a
+grid of what is open, raised by swiping up on the handle and keeping going — because
+"that is the compositor's business" is not an answer you can give a thumb. What is
+still missing there is window *previews*: a grid of titles is the honest v1, and
+pictures need screencopy.
 
 ## Layout
 
@@ -321,6 +332,7 @@ dosh/                    the package
   panel.py               the notification centre
   homescreen.py          clock, terminal, switches, traffic, and the drawer's tile
   appdrawer.py           the app drawer: a grid of everything installed
+  switcher.py            the switcher: a grid of the windows already open
   apps.py                desktop-entry discovery and launching (stdlib only)
   settings.py            the settings panel: network, bluetooth, sound, screen
   network.py             Wi-Fi by nmcli (stdlib only)
