@@ -112,6 +112,14 @@ dosh doctor
 cat ~/.config/dosh/compositor/hyprland.conf >> ~/.config/hypr/hyprland.conf
 ```
 
+`hyprland.conf` only touches dosh's own windows and keybinds. The *look* — rounded
+corners, frosted blur, spring animations, the workspace slide — is a second, opt-in
+snippet, because it sets global session values and would override yours:
+
+```sh
+cat ~/.config/dosh/compositor/hyprland-look.conf >> ~/.config/hypr/hyprland.conf
+```
+
 `gtk4-layer-shell` changes how dosh draws: with it, the centre is an overlay
 sheet anchored to the top, and the homescreen, the settings panel and the app
 drawer are full-screen layer surfaces the compositor keeps above your windows.
@@ -237,6 +245,12 @@ Two rules keep the surfaces consistent: type comes in a small number of sizes
 (the pill, cards, the clock), and nothing has a border unless it is interactive
 (`plum`) or urgent (`orange`).
 
+`dosh/tokens.py` is the same idea for *shape and motion*: the radii, the type scale
+and the animation durations, so a hover, a card and a page transition all move at the
+same speed. `tests/test_tokens.py` holds the stylesheet to that table the way
+`tests/test_palette.py` holds it to the palette, and `dosh/anim.py` is the one tween
+every surface animates with — on GTK's frame clock, so frames land on vsync.
+
 `docs/ARCHITECTURE.md` explains how the surfaces fit together, why the
 JSON store is the source of truth rather than any one process, and what adding
 toasts would take.
@@ -300,6 +314,8 @@ Volume and brightness used to head this list. They are on the Settings panel now
 bin/dosh                 run dosh from a checkout
 dosh/                    the package
   palette.py             the only place a colour lives
+  tokens.py              the shape and motion vocabulary: radii, type, durations
+  anim.py                tweens on the GTK frame clock, and the easing curves
   store.py               the notification store (stdlib only, flock-guarded)
   notifyd.py             the org.freedesktop.Notifications server
   panel.py               the notification centre

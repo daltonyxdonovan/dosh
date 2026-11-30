@@ -155,6 +155,38 @@ ellipsised, because an un-ellipsised label makes the window's *minimum* width th
 sum of its longest words — which is how the first version of the homescreen ended
 up 616px wide on a 412dp screen.
 
+## Motion: one tween, on the frame clock
+
+Until the animation pass, dosh had exactly one animated thing -- the lock screen's
+swipe, which hand-rolled a `GLib.timeout_add` loop and its own cubic curve -- and every
+other surface appeared and vanished instantly.  `dosh/anim.py` is the fix: `Tween`
+moves a value from A to B over a duration, eased, and that is the whole vocabulary
+every surface animates with.
+
+Two decisions, and both are why it feels different from a timer:
+
+* **The frame clock, not `GLib.timeout_add`.**  A wall-clock timer fires on an interval
+  that has nothing to do with the display, so its frames judder against the
+  compositor's.  `Gtk.Widget.add_tick_callback` hands you the frame clock's own time
+  and calls back once per frame, on vsync.
+* **The origin is the first frame, not the construction.**  A tween built just before a
+  frame must not be born part-way through itself, or the first thing it animates jumps.
+  (There is a test for exactly this.)
+
+The curves and the arithmetic are pure, so they are tested with no display; `Tween`
+drives anything with an `add_tick_callback`, so a fake widget tests that too.
+
+The *numbers* live in `dosh/tokens.py`, beside the radii and the type scale -- the
+durations and the allowed curve names, so "how long does a thing take" has one answer
+for the whole shell.  `tests/test_tokens.py` holds `data/gtk/dosh.css` to the same
+table: every `border-radius`, every `font-size` and every `transition` duration must
+be a token value, which is the guard `test_palette.py` already puts on colours.
+
+For the compositor's own motion -- surface map/unmap, the workspace slide, blur,
+rounding -- there is `data/compositor/hyprland-look.conf`.  It is opt-in, because it
+sets *global* session values, and dosh does not silently restyle a session it did not
+configure.
+
 ## The palette, and the drift test
 
 `dosh/palette.py` holds every colour. GTK gets them as `@define-color` prepended
