@@ -381,9 +381,43 @@ already there:
   `dosh/handle.py` already owns that strip and that drag, so the compositor has no say
   in it.
 
-The real work is **window previews**.  A grid of titles is a usable v1; a grid of
-*pictures* is the Apple-y one, and that needs screencopy (a portal, or Hyprland's own
-API) -- the single biggest piece, and the reason this is a surface of its own rather
-than a polish item.
+## The polish pass, in the order it was planned
+
+Five items, and each is its own section above or below; this is the index.
+
+1. **The switcher.**  `dosh/switcher.py` (`io.dosh.Switch`), on the backend that
+   `focus.py` already had: `workspaces()`, `active_workspace()`, a public `dispatch()`,
+   and `raise_window()` split out of `focus()` so a caller holding a `Window` does not
+   have to find it again.  `dosh switch` and `dosh windows` join the CLI, the handle
+   opens it with a longer swipe, and both compositor snippets bind `Super+Tab`.  Title
+   grid, not previews -- pictures need screencopy.
+2. **One place for the stream.**  `dosh/stream.py`: the broken-pipe guard and the
+   send-on-change/heartbeat rule the pill and the battery had each grown by hand.  The
+   battery's `Animator` stopped deciding *whether* to send; the pill lost a timer.  A new
+   animated bar module is now a payload function and a loop.
+3. **The surfaces that change now move.**  `anim.Appear` is the one arrival motion, used
+   by the centre, the drawer and the switcher; the centre also gained an interactive
+   dismissal from its header, with the threshold arithmetic pure and tested.
+4. **Frosted sheets.**  `palette.aubergine_glass` (92%, so it still reads in daylight)
+   for the two surfaces that sit *over* something, plus `layerrule` blur in the opt-in
+   look snippet, with `ignorealpha` so the rounded corners do not glow.
+5. **An appearance control.**  `dosh/appearance.py` stores the colour scheme and a
+   reduce-motion switch; `palette.py` gained a light table with the same keys, so the
+   stylesheet never moves; waybar's literal stylesheet is rewritten by key; GTK is told
+   the same choice; and `tokens.duration` returns zero under reduce motion.  A Settings
+   "Appearance" page drives it.
+
+Still open, and honestly:
+
+* **Window previews** for the switcher (screencopy).
+* **A live theme broadcast.**  A scheme change applies to surfaces as they open; every
+  surface watching `appearance.json` -- the way the centre watches the store -- would make
+  it instant, and is the obvious next step if it is missed.
+* **The light palette is unseen.**  Its contrast is checked (WCAG AA, both schemes) but
+  nobody has looked at it on the phone.
+* **Everything on this page is unverified at runtime**: there is still no compositor here,
+  so the animations, the blur, the overlay layer rules and the lighter palette have been
+  reasoned about and tested, not watched.
+
 
 
