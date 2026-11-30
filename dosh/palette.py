@@ -35,6 +35,13 @@ PALETTE: Dict[str, str] = {
     "fg_faint": "#8d7183",
     # The one shadow dosh uses, for the centre's sheet.
     "shadow": "rgba(0, 0, 0, 0.55)",
+    # Frosted glass, for the surfaces that sit *over* something: the notification
+    # centre and the power card.  High alpha on purpose -- a phone in daylight is where
+    # translucency usually loses -- so it is mostly there to give the compositor's blur
+    # something to work with.  That blur exists only if the session opted into
+    # data/compositor/hyprland-look.conf; without it this is a very slightly soft
+    # ground, and it still reads.
+    "aubergine_glass": "rgba(44, 0, 30, 0.92)",
 }
 
 #: Prefix used for the GTK ``@define-color`` names.

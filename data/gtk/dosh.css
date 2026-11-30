@@ -103,13 +103,15 @@
 /* -- the notification centre ------------------------------------------- */
 
 .sheet {
-  /* Solid, not translucent, and *edge to edge*: this sheet lands on top of a busy
-   * homescreen and has to stay readable in daylight on a phone.  The border is
-   * thick and the corners are the phone's own -- 48 logical px, a little softer
-   * than the compositor's 40px window rounding, because the sheet sits *on* the
-   * the screen's, and a 1px hairline with a 22px corner read as a card floating
-   * over the phone rather than as the phone's surface. */
-  background-color: @dosh_aubergine_deep;
+  /* Frosted rather than solid, and *edge to edge*: this sheet lands on top of a busy
+   * homescreen, so the ground is 92% of the deep aubergine -- enough to stay readable
+   * in daylight, soft enough to let the compositor's blur show a hint of what is
+   * behind it (dosh/palette.py's ``aubergine_glass``, and the layerrule blur in
+   * data/compositor/hyprland-look.conf).  The border is thick and the corners are the
+   * phone's own -- 48 logical px, a little softer than the compositor's 22px window
+   * rounding, because the sheet sits *on* the screen's, and a 1px hairline with a 22px
+   * corner read as a card floating over the phone rather than as the phone's surface. */
+  background-color: @dosh_aubergine_glass;
   border: 6px solid @dosh_plum;
   border-radius: 48px;
   box-shadow: 0 14px 44px @dosh_shadow;
@@ -669,12 +671,13 @@
 }
 
 .power-card {
-  /* The card is the phone's own shape: the same deep ground and rounded corner as the
-   * notification sheet, so the modal reads as dosh and not as a dialog from elsewhere.
-   * Margins rather than a fixed width, so it stays inside the panel at any scale. */
+  /* The card is the phone's own shape: the same frosted ground and rounded corner as
+   * the notification sheet, so the modal reads as dosh and not as a dialog from
+   * elsewhere.  Margins rather than a fixed width, so it stays inside the panel at any
+   * scale. */
   margin: 40px 22px;
   padding: 14px 16px 18px 16px;
-  background-color: @dosh_aubergine_deep;
+  background-color: @dosh_aubergine_glass;
   border: 2px solid @dosh_plum;
   border-radius: 28px;
 }

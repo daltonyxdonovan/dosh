@@ -58,6 +58,12 @@ class PaletteTests(unittest.TestCase):
                     self.assertGreaterEqual(channel, 0.0)
                     self.assertLessEqual(channel, 1.0)
 
+    def test_the_glass_is_actually_translucent(self) -> None:
+        # The whole point of `aubergine_glass` is its alpha: if it drifts to 1.0 the
+        # frosted surfaces silently become solid again, which is exactly the thing the
+        # colour exists to avoid.
+        self.assertLess(palette.rgba("aubergine_glass")[3], 1.0)
+
     def test_unknown_colour_is_an_error_with_a_useful_message(self) -> None:
         with self.assertRaises(KeyError) as caught:
             palette.color("mauve")
