@@ -48,10 +48,6 @@ HOME_GLYPH_FORMS = (GLYPHS["home"], "\\u{0:04x}".format(ord(GLYPHS["home"])))
 #: the home button's two-spellings problem.
 CONFIG_GLYPHS = {"home": GLYPHS["home"], "keyboard": GLYPHS["keyboard"]}
 
-#: The battery's icons are Nerd Font glyphs in the same file, and they get the same
-#: treatment: in ASCII mode the bar says "92%" rather than a box and "92%".
-BATTERY_GLYPHS = ("\uf244", "\uf243", "\uf242", "\uf241", "\uf240")
-
 PLACEHOLDER = "@DOSH@"
 
 #: Emitted for the pill's ``class`` so style.css can react (urgent = orange).
@@ -260,9 +256,6 @@ def config_text() -> str:
         for name, glyph_text in CONFIG_GLYPHS.items():
             for form in (glyph_text, "\\u{0:04x}".format(ord(glyph_text))):
                 text = text.replace(form, ASCII_GLYPHS[name])
-        for glyph_text in BATTERY_GLYPHS:
-            for form in (glyph_text, "\\u{0:04x}".format(ord(glyph_text))):
-                text = text.replace('"{0}"'.format(form), '""')
     return text
 
 

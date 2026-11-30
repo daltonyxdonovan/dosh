@@ -46,19 +46,69 @@ window#waybar.hidden {
 }
 
 /* The battery is the last module on the right, so *its* outer edge is the right
- * one: same 26px corner clearance there, and the inner (left) side stays small. */
-#battery {
+ * one: same 26px corner clearance there, and the inner (left) side stays small.
+ *
+ * dosh draws this module itself (dosh/battery.py) -- waybar's own battery cannot
+ * animate -- so the class names are dosh's: the state (`charging`, `full`,
+ * `plugged`, `discharging`), the warning level, the two blink phases, and the
+ * one-frame plug/unplug flash.  Every colour below is a palette value. */
+#custom-dosh-battery {
   padding: 0 26px 0 8px;
+  color: #c2a3b6;
+  font-weight: 600;
+}
+
+/* Running down: the honest text colour. */
+#custom-dosh-battery.discharging {
+  color: #f6eef3;
+}
+
+/* A cable is in and the battery is taking charge: Ubuntu orange.  The *fill* is
+ * already animating -- dosh sends a frame every half-second -- so there is nothing
+ * for CSS to do here but say "this is live". */
+#custom-dosh-battery.charging {
+  color: #e95420;
+}
+
+/* Charged and still on the cable: the same orange, because it is the same "the
+ * cable has done its job" statement, held. */
+#custom-dosh-battery.full {
+  color: #e95420;
+}
+
+/* Plugged but not charging -- a charge cap, a hot cell.  Quiet on purpose: nothing
+ * is wrong and the cable is not doing anything, so it must not shout. */
+#custom-dosh-battery.plugged {
   color: #c2a3b6;
 }
 
-#battery.warning {
-  color: #e95420;
+/* Low: soft orange, a warning you can read without alarm. */
+#custom-dosh-battery.warning {
+  color: #f0876a;
 }
 
-#battery.critical {
+/* Almost dead: it *blinks*.  dosh alternates these two classes half a second
+ * apart, and orange against faint purple is far enough apart to be caught by the
+ * corner of an eye -- which is the whole point of a blink. */
+#custom-dosh-battery.critical.blink0 {
   color: #e95420;
   font-weight: 700;
+}
+
+#custom-dosh-battery.critical.blink1 {
+  color: #8d7183;
+  font-weight: 700;
+}
+
+/* The frame a cable goes in or comes out: an underline in the accent, there and
+ * gone.  waybar's CSS has no transitions, so the instant change of colour is the
+ * animation -- this only marks the moment. */
+#custom-dosh-battery.plug {
+  border-bottom: 2px solid #e95420;
+}
+
+#custom-dosh-battery.unplug {
+  border-bottom: 2px solid #8d4c78;
 }
 
 /* Home and keyboard: small quiet glyphs.  Home brings the homescreen back, the

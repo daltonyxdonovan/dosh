@@ -88,21 +88,14 @@ class JsoncTests(unittest.TestCase):
             text = bar.config_text()
         for form in bar.HOME_GLYPH_FORMS:
             self.assertNotIn(form, text)
-        for glyph_text in bar.BATTERY_GLYPHS:
-            self.assertNotIn('"{0}"'.format(glyph_text), text)
-            self.assertNotIn('"\\u{0:04x}"'.format(ord(glyph_text)), text)
         self.assertIn('"format": "home"', text)
         self.assertIn('"format": "keyboard"', text)  # same two-spellings problem
-        self.assertIn('""', text)  # the battery's icons are emptied, not left as tofu
         with mock.patch.dict(os.environ, {"DOSH_BAR_ASCII": "0"}):
             self.assertIn(bar.HOME_GLYPH_FORMS[1], bar.config_text())
             # The keyboard button keeps its glyph -- spelled as JSON does, i.e. as an
             # escape in the file text.
             self.assertIn(
                 "\\u{0:04x}".format(ord(bar.GLYPHS["keyboard"])), bar.config_text()
-            )
-            self.assertIn(
-                "\\u{0:04x}".format(ord(bar.BATTERY_GLYPHS[0])), bar.config_text()
             )
 
     def test_the_homescreen_reserves_exactly_the_bar_height(self) -> None:

@@ -35,6 +35,17 @@ class WaybarConfigTests(unittest.TestCase):
         # exec-on-event would spawn a second watcher on every tap.
         self.assertFalse(module["exec-on-event"])
 
+    def test_the_battery_streams_and_opens_settings(self) -> None:
+        module = self.document["custom/dosh-battery"]
+        self.assertEqual(module["return-type"], "json")
+        self.assertIn("battery watch", module["exec"])
+        self.assertIn("settings", module["on-click"])
+        # exec-on-event would spawn a second watcher on every tap.
+        self.assertFalse(module["exec-on-event"])
+        # A self-looping script streams line by line; an `interval` would make waybar
+        # re-exec it instead, and the animation would restart every interval.
+        self.assertNotIn("interval", module)
+
     def test_there_is_a_way_back_to_the_homescreen(self) -> None:
         self.assertIn("dosh home", self.document["custom/dosh-home"]["on-click"])
 

@@ -103,7 +103,7 @@ class StylesheetTests(unittest.TestCase):
             ".custom-dosh-notify.urgent",
             ".custom-dosh-home",
             "#clock",
-            "#battery",
+            "#custom-dosh-battery",
         ):
             self.assertIn(selector, css)
 

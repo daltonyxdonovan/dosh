@@ -52,7 +52,7 @@
   "fixed-center": true,
   "modules-left": ["clock"],
   "modules-center": [],
-  "modules-right": ["custom/dosh-home", "custom/dosh-keyboard", "custom/dosh-notify", "battery"],
+  "modules-right": ["custom/dosh-home", "custom/dosh-keyboard", "custom/dosh-notify", "custom/dosh-battery"],
 
   // Left: the time.  Anything more is noise on a phone.
   "clock": {
@@ -91,13 +91,19 @@
     "on-click-right": "@DOSH@ notify clear"
   },
 
-  "battery": {
-    "format": "{icon} {capacity}%",
-    "format-icons": ["\uf244", "\uf243", "\uf242", "\uf241", "\uf240"],
-    "tooltip-format": "{timeTo}",
-    "states": {
-      "warning": 20,
-      "critical": 10
-    }
+  // The battery, drawn by dosh (dosh/battery.py) rather than by waybar's own
+  // module, because the animation is the point: waybar's `rotate` turns *text* in
+  // 90-degree steps and cannot cycle an icon, so a charging phone could never look
+  // like it was charging.  This is the pill's shape again -- a script that never
+  // exits, one JSON line per update -- and dosh decides the bar, the colour classes
+  // (`charging`, `full`, `plugged`, `warning`, `critical`, `blink0/1`, `plug`,
+  // `unplug`) and the frame.  A tap opens Settings.  No `interval`: a self-looping
+  // script streams, and an interval would re-exec it instead.
+  "custom/dosh-battery": {
+    "exec": "@DOSH@ battery watch",
+    "return-type": "json",
+    "tooltip": true,
+    "exec-on-event": false,
+    "on-click": "@DOSH@ settings open"
   }
 }
