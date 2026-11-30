@@ -378,5 +378,39 @@ class RaiseWindowTests(unittest.TestCase):
         self.assertIn("refused", result.detail)
 
 
+class WindowActionTests(unittest.TestCase):
+    """`previous` and `send_key`: the two verbs the gesture edges run."""
+
+    def calls(self):
+        recorded = []
+
+        def run(argv, **_kwargs):
+            recorded.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        return run, recorded
+
+    def test_previous_asks_the_compositor_for_the_last_window(self) -> None:
+        run, recorded = self.calls()
+        self.assertTrue(focus.previous(run=run))
+        self.assertEqual(recorded, [["hyprctl", "dispatch", "focuscurrentorlast"]])
+
+    def test_send_key_reaches_the_active_window_with_no_modifiers(self) -> None:
+        # Hyprland's sendshortcut takes one comma-joined argument; empty modifiers is a
+        # bare keypress, which is all "back" can mean to a window with no back protocol.
+        run, recorded = self.calls()
+        self.assertTrue(focus.send_key("Escape", run=run))
+        self.assertEqual(
+            recorded,
+            [["hyprctl", "dispatch", "sendshortcut", ",Escape,activewindow"]],
+        )
+
+    def test_a_refused_key_is_false_not_an_exception(self) -> None:
+        def run(argv, **_kwargs):
+            return subprocess.CompletedProcess(argv, 1, "", "unknown dispatcher")
+
+        self.assertFalse(focus.send_key("Escape", run=run))
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

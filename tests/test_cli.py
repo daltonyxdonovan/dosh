@@ -345,6 +345,60 @@ class HomeClosesPanelsTests(unittest.TestCase):
                 self.assertFalse(cli._close_panel("io.dosh.Settings", "/io/dosh/Settings"))
 
 
+class BackCommandTests(CliTestCase):
+    """`dosh back`: leave the top surface, and only then tell the window."""
+
+    def test_it_closes_a_surface_and_does_not_touch_the_window(self) -> None:
+        from dosh import cli as module
+        from dosh import focus
+
+        with mock.patch.object(module, "_close_panel", return_value=True):
+            with mock.patch.object(focus, "send_key") as key:
+                code, _out, _err = self.dosh_output("back")
+        self.assertEqual(code, 0)
+        key.assert_not_called()
+
+    def test_it_sends_escape_when_no_surface_is_open(self) -> None:
+        from dosh import cli as module
+        from dosh import focus
+
+        with mock.patch.object(module, "_close_panel", return_value=False):
+            with mock.patch.object(focus, "send_key", return_value=True) as key:
+                code, _out, _err = self.dosh_output("back")
+        self.assertEqual(code, 0)
+        key.assert_called_once_with("Escape")
+
+    def test_nothing_to_go_back_from_is_a_failure_not_a_traceback(self) -> None:
+        from dosh import cli as module
+        from dosh import focus
+
+        with mock.patch.object(module, "_close_panel", return_value=False):
+            with mock.patch.object(focus, "send_key", return_value=False):
+                code, _out, err = self.dosh_output("back")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertIn("nothing to go back from", err)
+
+
+class SwitchLastTests(CliTestCase):
+    """`dosh switch last`: the quick-switch flick's verb."""
+
+    def test_last_jumps_to_the_previous_window(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "previous", return_value=True) as previous:
+            code, _out, _err = self.dosh_output("switch", "last")
+        self.assertEqual(code, 0)
+        previous.assert_called_once()
+
+    def test_last_without_a_compositor_is_a_failure(self) -> None:
+        from dosh import focus
+
+        with mock.patch.object(focus, "previous", return_value=False):
+            code, _out, err = self.dosh_output("switch", "last")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertIn("compositor", err)
+
+
 class WindowsCommandTests(CliTestCase):
     """`dosh windows`: the switcher's data, readable from a terminal."""
 

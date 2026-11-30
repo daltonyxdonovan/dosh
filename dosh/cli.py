@@ -361,10 +361,44 @@ def _cmd_settings(args: argparse.Namespace) -> int:
 
 
 def _cmd_switch(args: argparse.Namespace) -> int:
-    """Open the switcher: the windows that are already open, one tap away."""
+    """Open the switcher -- or, for ``last``, jump straight back to the previous window.
+
+    The quick-switch flick goes through the same verb because it is the same idea
+    (moving between the windows you already have) and a second noun for one gesture would
+    be a second thing to document.
+    """
+    from dosh import focus
+
+    if getattr(args, "action", "open") == "last":
+        if focus.previous():
+            return EXIT_OK
+        util.warn("no compositor to ask: cannot switch to the last window")
+        return EXIT_FAIL
+
     from dosh import switcher
 
     return switcher.main()
+
+
+def _cmd_back(args: argparse.Namespace) -> int:
+    """The back gesture: leave what is in front, then ask the window to go back.
+
+    Two things, in that order, because on a phone "back" mostly means *leave this
+    surface* -- the centre, the drawer, the settings panel, the switcher -- and only
+    sometimes means the window underneath.  With nothing to leave it asks the compositor
+    to press Escape in the focused window, which is what a program with no back protocol
+    understands.  With neither, back is honestly a no-op: dosh is a shell, not a window
+    manager, and inventing a fifth meaning for it would be worse than doing nothing.
+    """
+    from dosh import focus
+
+    for name, path in PANELS:
+        if _close_panel(name, path):
+            return EXIT_OK
+    if focus.send_key("Escape"):
+        return EXIT_OK
+    util.log("nothing to go back from: no dosh surface is open and no window answered")
+    return EXIT_FAIL
 
 
 def _cmd_windows(args: argparse.Namespace) -> int:
@@ -1110,7 +1144,10 @@ def build_parser() -> argparse.ArgumentParser:
     home = sub.add_parser("home", help="show the homescreen")
     home.set_defaults(handler=_cmd_home)
 
-    handle = sub.add_parser("handle", help="the bottom handle: swipe up to go home")
+    handle = sub.add_parser(
+        "handle",
+        help="the gesture edges: swipe up for home, up and hold for recents, in for back",
+    )
     handle.set_defaults(handler=_cmd_handle)
 
     apps_parser = sub.add_parser("apps", help="the app drawer: everything installed")
@@ -1144,7 +1181,19 @@ def build_parser() -> argparse.ArgumentParser:
     switch = sub.add_parser(
         "switch", help="the switcher: every open window, one tap away"
     )
+    switch.add_argument(
+        "action",
+        nargs="?",
+        default="open",
+        choices=("open", "last"),
+        help="open the switcher, or jump straight back to the previous window",
+    )
     switch.set_defaults(handler=_cmd_switch)
+
+    back = sub.add_parser(
+        "back", help="the back gesture: leave the top surface, else tell the window"
+    )
+    back.set_defaults(handler=_cmd_back)
 
     windows = sub.add_parser("windows", help="list the open windows (what `dosh switch` draws)")
     windows.add_argument("--json", action="store_true", help="machine-readable output")

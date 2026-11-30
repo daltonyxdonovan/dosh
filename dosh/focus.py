@@ -358,6 +358,27 @@ def active_workspace(*, run: Optional[Runner] = None) -> Optional[int]:
     return ident if isinstance(ident, int) else None
 
 
+def previous(*, run: Optional[Runner] = None) -> bool:
+    """Switch back to whichever window was focused before this one.
+
+    Android's quick switch: a flick along the gesture bar swaps to the last app, and
+    Hyprland has the verb for it (``focuscurrentorlast``) -- so dosh does not have to
+    remember a stack of its own and get it out of step with the compositor's.
+    """
+    return dispatch("focuscurrentorlast", run=run)
+
+
+def send_key(key: str, *, run: Optional[Runner] = None) -> bool:
+    """Ask the compositor to press ``key`` in the focused window.
+
+    This is how "back" reaches a window that has no back protocol: Hyprland's
+    ``sendshortcut`` takes one comma-joined argument (modifiers, key, window), and with
+    no modifier it is a bare keypress.  Best-effort by nature -- a compositor too old to
+    know the dispatcher says so by refusing, and the caller carries on.
+    """
+    return dispatch("sendshortcut", ",{0},activewindow".format(key), run=run)
+
+
 def workspaces(*, run: Optional[Runner] = None) -> Optional[List[Workspace]]:
     """Every workspace, with the active one marked.
 

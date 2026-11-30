@@ -120,6 +120,7 @@ class CompositorTests(unittest.TestCase):
                 "dosh notify toggle",
                 "dosh home",
                 "dosh switch",
+                "dosh back",
             ):
                 with self.subTest(file=name, command=command):
                     self.assertIn(command, text)
