@@ -89,6 +89,12 @@ rename a temp file in, so a monitor on the file itself would miss them), plus a
 3-second poll as a safety net for filesystems where directory monitoring is not
 available. Both funnel into one debounced callback.
 
+The rules of a stream like this -- send a line when it changes, re-send it on a
+heartbeat so a waybar that went away is noticed, and stop when the pipe breaks -- live
+in `dosh/stream.py`, because the battery (`dosh/battery.py`) streams the same way and
+had grown its own copy of all three.  A new animated bar module is now a payload
+function and a loop.
+
 ## The battery, and why dosh draws its own
 
 `dosh/battery.py` reads `/sys/class/power_supply` and streams a waybar *custom*

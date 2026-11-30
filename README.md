@@ -327,6 +327,7 @@ dosh/                    the package
   palette.py             the only place a colour lives
   tokens.py              the shape and motion vocabulary: radii, type, durations
   anim.py                tweens on the GTK frame clock, and the easing curves
+  stream.py              streaming JSON into waybar: the pill and the battery
   store.py               the notification store (stdlib only, flock-guarded)
   notifyd.py             the org.freedesktop.Notifications server
   panel.py               the notification centre
