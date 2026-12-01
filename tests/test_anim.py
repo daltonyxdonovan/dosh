@@ -223,7 +223,85 @@ class AppearTests(unittest.TestCase):
             self.assertGreaterEqual(self.actor.margin_top, 0)
 
 
+class FakeGuard:
+    """Records what a tween armed, and fires it by hand."""
+
+    def __init__(self) -> None:
+        self.scheduled = []
+        self.cancelled = []
+
+    def schedule(self, delay_ms: int, callback) -> int:
+        self.scheduled.append((delay_ms, callback))
+        return len(self.scheduled)
+
+    def cancel(self, handle: int) -> None:
+        self.cancelled.append(handle)
+
+
+class NetTests(unittest.TestCase):
+    """The wall-clock net: an animation that never gets a frame must still land.
+
+    This is the freeze.  A frame clock stops when the output does -- turning the screen off
+    mid-animation leaves the compositor with nothing to draw -- and a tween that waits for a
+    frame that never comes leaves a lock curtain half-fallen and unwilling to open, or a
+    sheet at zero opacity on top of everything.  The net is what makes that impossible.
+    """
+
+    def setUp(self) -> None:
+        self.widget = FakeWidget()
+        self.clock = FakeClock()
+        self.guard = FakeGuard()
+        self.seen = []
+        self.done = []
+
+    def make(self, **kwargs) -> anim.Tween:
+        kwargs.setdefault("start", 0.0)
+        kwargs.setdefault("end", 100.0)
+        kwargs.setdefault("duration_ms", 200)
+        kwargs.setdefault("on_frame", self.seen.append)
+        kwargs.setdefault("on_done", lambda: self.done.append(True))
+        kwargs.setdefault("guard", self.guard)
+        return anim.Tween(self.widget, **kwargs)
+
+    def fire_the_net(self) -> None:
+        self.guard.scheduled[0][1]()
+
+    def test_it_is_armed_for_the_duration_plus_a_grace(self) -> None:
+        self.make(duration_ms=200)
+        self.assertEqual(self.guard.scheduled[0][0], 200 + anim.GRACE_MS)
+
+    def test_a_clock_that_never_ticks_still_lands_on_the_far_value(self) -> None:
+        tween = self.make()
+        self.fire_the_net()
+        self.assertEqual(self.seen[-1], 100.0)
+        self.assertEqual(len(self.done), 1)
+        self.assertFalse(tween.running)
+        self.assertEqual(self.widget.callbacks, {})  # and it unhooked the tick
+
+    def test_a_frame_that_finishes_disarms_the_net(self) -> None:
+        self.make(duration_ms=0)
+        self.widget.frame(self.clock)
+        self.assertEqual(self.guard.cancelled, [1])
+
+    def test_a_cancelled_tween_cannot_be_landed_by_the_net(self) -> None:
+        # A gesture that takes over cancels the last tween; a net that fired afterwards
+        # would drag the curtain back to where the *old* gesture was going.
+        tween = self.make()
+        tween.cancel()
+        self.assertEqual(self.guard.cancelled, [1])
+        self.fire_the_net()  # the timer had already been queued in the real world
+        self.assertEqual(self.seen, [])
+        self.assertEqual(self.done, [])
+
+    def test_it_cannot_land_twice(self) -> None:
+        self.make()
+        self.fire_the_net()
+        self.fire_the_net()
+        self.assertEqual(len(self.done), 1)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
 
 

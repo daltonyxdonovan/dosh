@@ -110,14 +110,56 @@ def interpolate(start: float, end: float, ratio: float) -> float:
     return start + (end - start) * ratio
 
 
+#: How long a tween will wait for a frame before finishing without one, in milliseconds.
+#:
+#: This is a *lock-up* guard, not a nicety.  A tween is driven by the widget's frame
+#: clock, and a frame clock stops: turning the output off mid-animation (`dpms off`, which
+#: is what the screen timeout does) leaves the compositor with nothing to draw and no
+#: frames come back.  A tween that waits for a frame that never arrives strands whatever it
+#: was animating -- a lock curtain stuck part-fallen that will not finish opening, or a
+#: sheet left at zero opacity on top of everything and still eating taps.  So a wall-clock
+#: net is armed for ``duration + GRACE_MS`` as well, and whichever finishes first wins: the
+#: animation lands a little late, or it lands *now*, but it always lands.
+GRACE_MS = 750
+
+
+class Guard:
+    """The wall-clock half of :class:`Tween`: a one-shot timer, not GLib's.
+
+    A seam, because this module must stay importable -- and its arithmetic testable -- on a
+    machine with no GTK at all: GLib is imported lazily, and when it is not there the tween
+    simply has no net (which is correct: without a frame clock there is nothing to be
+    stranded either).
+    """
+
+    def schedule(self, delay_ms: int, callback: Callable[[], bool]) -> int:
+        try:
+            from gi.repository import GLib
+        except Exception:  # pragma: no cover - no gi, so no frames at all
+            return 0
+        return GLib.timeout_add(delay_ms, callback)
+
+    def cancel(self, handle: int) -> None:
+        if not handle:
+            return
+        try:
+            from gi.repository import GLib
+        except Exception:  # pragma: no cover - nothing was scheduled
+            return
+        GLib.source_remove(handle)
+
+
 class Tween:
     """A value moving from ``start`` to ``end`` on a widget's frame clock.
 
-    ``on_frame`` is handed the eased value on every frame; ``on_done`` fires once,
-    after the last one.  A tween removes its own tick callback when it finishes, so a
-    completed one costs nothing -- but :meth:`cancel` exists for the case that made the
-    old hand-rolled loop awkward: a new gesture arriving while the last one is still
-    settling.
+    ``on_frame`` is handed the eased value on every frame; ``on_done`` fires once, after
+    the last one.  A tween removes its own tick callback when it finishes, so a completed
+    one costs nothing -- but :meth:`cancel` exists for the case that made the old
+    hand-rolled loop awkward: a new gesture arriving while the last one is still settling.
+
+    It also cannot get stuck: if the frame clock stops, the net in :data:`GRACE_MS` lands
+    the tween anyway.  See that constant -- it is the difference between an animation that
+    is late and a phone that is frozen.
     """
 
     def __init__(
@@ -130,6 +172,7 @@ class Tween:
         on_frame: Callable[[float], None],
         on_done: Optional[Callable[[], None]] = None,
         easing_name: Optional[str] = None,
+        guard: Optional[Guard] = None,
     ) -> None:
         self.widget = widget
         self.start = float(start)
@@ -138,13 +181,16 @@ class Tween:
         self._on_frame = on_frame
         self._on_done = on_done
         self._ease = easing(easing_name)
+        self._guard = guard if guard is not None else Guard()
         self._began: Optional[float] = None
         self._handler = 0
+        self._net = 0
         self.running = True
-        #: The frame clock starts when the first frame arrives, not when the tween is
-        #: made: a tween created just before a frame would otherwise be born part-way
-        #: through its own duration.
+        #: The frame clock starts when the first frame arrives, not when the tween is made:
+        #: a tween created just before a frame would otherwise be born part-way through its
+        #: own duration.
         self._handler = widget.add_tick_callback(self.tick, None)
+        self._net = self._guard.schedule(self.duration_ms + GRACE_MS, self.give_up)
 
     def tick(self, _widget, clock, _data) -> bool:
         """One frame.  Public because that is how a fake widget drives it in a test."""
@@ -152,20 +198,49 @@ class Tween:
         if self._began is None:
             self._began = now
         ratio = progress(now - self._began, self.duration_ms)
-        self._on_frame(interpolate(self.start, self.end, self._ease(ratio)))
         if ratio >= 1.0:
-            self.running = False
-            self._handler = 0
-            if self._on_done is not None:
-                self._on_done()
+            self._land()
             return False
+        self._on_frame(interpolate(self.start, self.end, self._ease(ratio)))
         return True
 
-    def cancel(self) -> None:
-        """Stop where it is.  Safe to call twice, and safe once it has finished."""
+    def give_up(self) -> bool:
+        """The frame clock never came: land the tween anyway, where it meant to end.
+
+        Public, and a plain call, because that is how a test fires the net.
+        """
+        self._net = 0
+        self._land()
+        return False
+
+    def _land(self) -> None:
+        """Finish *now*: the far value, the callback, and no timers left behind."""
         if not self.running:
             return
         self.running = False
+        self._disarm()
+        if self._handler:
+            self.widget.remove_tick_callback(self._handler)
+            self._handler = 0
+        self._on_frame(self.end)
+        if self._on_done is not None:
+            self._on_done()
+
+    def _disarm(self) -> None:
+        if self._net:
+            self._guard.cancel(self._net)
+            self._net = 0
+
+    def cancel(self) -> None:
+        """Stop where it is.  Safe to call twice, and safe once it has finished.
+
+        The net is cancelled too: a tween that has been called off must not land later,
+        on top of whatever asked it to stop.
+        """
+        if not self.running:
+            return
+        self.running = False
+        self._disarm()
         if self._handler:
             self.widget.remove_tick_callback(self._handler)
             self._handler = 0
