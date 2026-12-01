@@ -365,9 +365,39 @@ every time the sheet opens, so a window opened a second ago is already on it.
 
 It arrives with a fade and a lift, driven by `dosh/anim.py` like everything else, and
 the gesture is the handle's: swipe up for home, swipe up *further* for the switcher --
-one drag, two distances, no timer and no second gesture grammar to learn.  What is not
-here yet is window *previews*: a grid of titles is the honest v1, and pictures need
-screencopy, which is a portal or a compositor API and a surface's worth of work.
+one drag, two distances, no timer and no second gesture grammar to learn.
+
+### The pictures on the cards
+
+`dosh/previews.py`, and the first thing to say about it is what a client *cannot* do: the
+screencopy protocol copies an output, or a region of one, and has no per-toplevel request in
+it.  `grim`'s own documentation says as much, and answers "photograph this window" by
+handing the compositor's rectangle to `grim -g`.  dosh does the same, so **a preview is a
+photograph of the screen at the window's address** -- right for a window you can see, and
+wrong for one you cannot.  A window on another workspace is therefore not photographed at
+all, and its card is the title card the switcher shipped with.  The grid is honest about that
+rather than blank.
+
+Three details, each one a way screenshots go wrong in practice:
+
+* **Capture before showing.**  dosh's surfaces are layer surfaces *on top*, so a grab taken
+  after the switcher is mapped photographs the switcher.  `do_activate` fills first and shows
+  after, and the refresh that follows closing a window passes `capture=False` for the same
+  reason.
+* **The coordinates need no arithmetic.**  `grim -g` wants *layout* coordinates, which is
+  exactly what `hyprctl` reports; the only scale in play is `-s 1`, which keeps a 2x phone
+  from writing four times the pixels for a card 168 wide.
+* **A crop, not a squeeze.**  A phone window is taller than a card is wide, so the region
+  taken is the window's *top*, cut to the card's aspect: the title, the tab, the prompt.  GTK
+  then has nothing to scale or clip, because the picture is already the shape of the hole it
+  goes in.
+
+And the privacy of it, which is the reason the details are worth this much prose: previews
+live under the *state* directory with `0700`, are capped at `MAX_PREVIEWS` (each one is a
+process and the switcher waits for them), and are deleted the moment the switcher closes.  A
+screenshot of somebody's terminal left in `~/.local/state` is not a cache, it is a leak.
+`DOSH_PREVIEWS=0` stops the photographing entirely, for an owner who would rather the shell
+did not look.
 
 ## The gestures, and why they are arithmetic
 

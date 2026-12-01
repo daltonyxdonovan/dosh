@@ -41,8 +41,9 @@ set of surfaces that stay out of the terminal's way.
    *holding* the power button. Without it the only ways off a running session were a
    terminal (`systemctl reboot`) or the PMIC's own ~10 s hard power-off.
 10. **A switcher** — a grid of the windows already open, for the one thing a phone
-    with no keyboard could not do at all: move between them. Swipe up on the handle
-    and keep going, or `dosh switch`.
+    with no keyboard could not do at all: move between them. Each card carries a picture
+    of what that window is showing, where a client is allowed to take one. Swipe up on
+    the handle and keep going, or `dosh switch`.
 
 No window switcher, no dock, no widgets. On a Pixel 8 running a wlroots compositor
 (Hyprland, sway, labwc, dwl), that is enough to live in a terminal with a shell that
@@ -108,6 +109,7 @@ tells you what actually matters):
 | radios | `networkmanager`, `bluez` | the Wi-Fi and Bluetooth tiles |
 | locking | `elogind` (or `systemd`) | `loginctl lock-session` |
 | glyphs | a Nerd Font | the pill's bell; otherwise set `DOSH_BAR_ASCII=1` |
+| window pictures | `grim` | what the switcher's cards show; without it they are titles |
 
 Install, run, and put dosh in your compositor config:
 
@@ -235,6 +237,8 @@ so a surface can be pointed somewhere harmless.
 | `DOSH_BACKLIGHT_DIR` | `/sys/class/backlight` | where the backlight device lives |
 | `DOSH_POWER_SUPPLY_DIR` | `/sys/class/power_supply` | where the battery is read from |
 | `DOSH_BAR_ASCII` | `0` | `1` uses words instead of Nerd Font glyphs |
+| `DOSH_PREVIEWS` | — | `0` stops the switcher photographing the screen at all |
+| `DOSH_PREVIEW_COMMAND` | `grim -g {geometry} -s 1 -t png {target}` | how a preview is taken; `{geometry}` is `"x,y wxh"` and needs quoting in a template |
 | `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data, user overrides, and `screen.json` |
 | `DOSH_STATE_DIR` | `~/.local/state/dosh` | the notification store |
 | `DOSH_DATA_DIR` | the installed tree, else the checkout | where stylesheets and configs are read from |
@@ -326,11 +330,11 @@ Volume and brightness used to head this list. They are on the Settings panel now
 (`dosh/device.py`), which is where a control that is not a tile belongs.
 
 App switching used to be here too, and it was the loudest omission: a phone with no
-keyboard had no way to move between its windows at all. It is `dosh switch` now — a
-grid of what is open, raised by swiping up on the handle and keeping going — because
-"that is the compositor's business" is not an answer you can give a thumb. What is
-still missing there is window *previews*: a grid of titles is the honest v1, and
-pictures need screencopy.
+keyboard had no way to move between its windows at all. It is `dosh switch` now — a grid
+of what is open, raised by swiping up on the handle and keeping going — because "that is
+the compositor's business" is not an answer you can give a thumb. Its cards carry pictures
+of the windows, with one honest limit: a client can only photograph the *screen*, so a
+window on another workspace cannot be pictured and falls back to its title.
 
 ## Layout
 
@@ -348,6 +352,7 @@ dosh/                    the package
   homescreen.py          clock, terminal, switches, traffic, and the drawer's tile
   appdrawer.py           the app drawer: a grid of everything installed
   switcher.py            the switcher: a grid of the windows already open
+  previews.py            the window pictures the switcher shows (stdlib only)
   apps.py                desktop-entry discovery and launching (stdlib only)
   settings.py            the settings panel: network, bluetooth, sound, screen
   network.py             Wi-Fi by nmcli (stdlib only)
