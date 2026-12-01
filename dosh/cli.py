@@ -380,6 +380,21 @@ def _cmd_switch(args: argparse.Namespace) -> int:
     return switcher.main()
 
 
+def _cmd_fonts(args: argparse.Namespace) -> int:
+    """The Nerd Font dosh uses: say whether it is there, or install it."""
+    from dosh import fonts
+
+    if getattr(args, "action", "status") == "install":
+        result = fonts.install()
+        if not result.ok:
+            util.warn(result.detail or "could not install the font")
+            return EXIT_FAIL
+        print(result.detail or "installed")
+        return EXIT_OK
+    print(fonts.summary())
+    return EXIT_OK
+
+
 def _cmd_back(args: argparse.Namespace) -> int:
     """The back gesture: leave what is in front, then ask the window to go back.
 
@@ -528,6 +543,10 @@ def _cmd_session(args: argparse.Namespace) -> int:
     line, a systemd unit -- can only see the session, not which child died.
     """
     running: List[List[Any]] = []  # [arguments, name, Popen]
+
+    # The other always-on process: this parent is what keeps the surfaces alive, so it is
+    # where a font can be fetched with nothing waiting for it.  A no-op when one is installed.
+    fonts.ensure_in_background()
 
     def start(arguments: Sequence[str]) -> None:
         name = arguments[0]
@@ -851,12 +870,8 @@ def _doctor_checks() -> List[Tuple[str, str, str]]:
 
     waybar = bar_module.resolve_waybar()
     add("waybar", waybar is not None, waybar or "install waybar: `dosh bar` runs it")
-    add(
-        "nerd font",
-        _has_nerd_font(),
-        "optional: set DOSH_BAR_ASCII=1 to use words instead of glyphs",
-        soft=True,
-    )
+    nerd = _has_nerd_font()
+    add("nerd font", nerd, fonts.summary(), soft=True)
 
     # Which battery glyphs this machine will actually get: the tiers are *probed* (see
     # dosh/fonts.py), so "why is my battery plain?" is answered here rather than by reading
@@ -1212,6 +1227,15 @@ def build_parser() -> argparse.ArgumentParser:
         "back", help="the back gesture: leave the top surface, else tell the window"
     )
     back.set_defaults(handler=_cmd_back)
+
+    fonts_parser = sub.add_parser("fonts", help="the Nerd Font dosh uses, and installing it")
+    fonts_parser.set_defaults(handler=_cmd_fonts)
+    fonts_sub = fonts_parser.add_subparsers(dest="action", metavar="<action>")
+    for name, help_text in (
+        ("status", "say whether a Nerd Font is installed (the default)"),
+        ("install", "download one into your user fonts, verified against a pinned digest"),
+    ):
+        fonts_sub.add_parser(name, help=help_text).set_defaults(handler=_cmd_fonts)
 
     windows = sub.add_parser("windows", help="list the open windows (what `dosh switch` draws)")
     windows.add_argument("--json", action="store_true", help="machine-readable output")

@@ -169,6 +169,31 @@ class StatusAndDoctorTests(CliTestCase):
         self.assertIn("battery glyphs", out)
 
 
+class FontsCommandTests(CliTestCase):
+    """`dosh fonts`: the status, and an install that is never reached over the wire here."""
+
+    def test_it_reports_what_is_there(self) -> None:
+        code, out, _err = self.dosh_output("fonts")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.strip())
+
+    def test_install_reports_a_refusal_rather_than_a_traceback(self) -> None:
+        from dosh import fonts
+
+        with mock.patch.object(fonts, "install", return_value=fonts.Result(False, "offline")):
+            code, _out, err = self.dosh_output("fonts", "install")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertIn("offline", err)
+
+    def test_install_says_what_it_did(self) -> None:
+        from dosh import fonts
+
+        with mock.patch.object(fonts, "install", return_value=fonts.Result(True, "installed")):
+            code, out, _err = self.dosh_output("fonts", "install")
+        self.assertEqual(code, 0)
+        self.assertIn("installed", out)
+
+
 class PathsAndVersionTests(CliTestCase):
     def test_paths_prints_the_overrides(self) -> None:
         _code, out, _err = self.dosh_output("paths")

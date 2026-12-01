@@ -27,7 +27,7 @@ gi.require_version("Gio", "2.0")
 gi.require_version("GLib", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from dosh import __version__, ipc, store as store_module, util  # noqa: E402
+from dosh import __version__, fonts, ipc, store as store_module, util  # noqa: E402
 from dosh.store import DEFAULT_TIMEOUT_MS, Note, Store  # noqa: E402
 
 BUS_NAME = "org.freedesktop.Notifications"
@@ -528,6 +528,11 @@ def run(
     state_path: Optional[str] = None,
 ) -> int:
     """Entry point used by ``dosh notifyd``."""
+    # Doshing *opening* is the moment to make sure it can draw its own glyphs: the daemon is
+    # the one always-on process in both ways of starting the shell (the units and `dosh
+    # session`), and the check is a no-op when a patched font is already installed.  In the
+    # background, so nothing waits for a download it may not even need.
+    fonts.ensure_in_background()
     store = Store(state_path) if state_path else Store()
     daemon = NotifyDaemon(
         store=store,
