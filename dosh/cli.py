@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from dosh import __version__, backends, ipc, paths, util
+from dosh import __version__, backends, fonts, ipc, paths, util
 from dosh.store import DEFAULT_TIMEOUT_MS, Note, Store, relative_time
 
 EXIT_OK = 0
@@ -773,8 +773,7 @@ OK, WARN, FAIL = "ok", "warn", "fail"
 
 def _has_nerd_font() -> bool:
     """Whether a patched font is installed, for the pill's glyphs."""
-    result = util.run(["fc-list", ":family"], timeout=8)
-    return result.returncode == 0 and "nerd font" in (result.stdout or "").lower()
+    return fonts.has_nerd_font()
 
 
 def _gtk_typelib_version() -> Optional[str]:
