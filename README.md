@@ -10,6 +10,9 @@ set of surfaces that stay out of the terminal's way.
    rounded corners. The battery is the one module dosh draws itself
    (`dosh/battery.py`), so it can animate: it fills while charging, turns Ubuntu
    orange, blinks when it is almost dead, and marks the beat a cable goes in or out.
+   It is drawn with the best glyphs the fonts can *actually* do — a Nerd Font icon
+   ladder, or a two-colour cell gauge (`▮▮▮▯▯`), or block elements, and plain ASCII
+   only when nothing else can be drawn at all.
 2. **A pill in that bar** that opens the notification centre, where you can
    **pin** a notification (it stays, and never expires) or **dismiss** it.
 3. **A notification server**, because something has to be
@@ -236,7 +239,8 @@ so a surface can be pointed somewhere harmless.
 | `DOSH_NET_DIR` | `/sys/class/net` | where the traffic counters are read from |
 | `DOSH_BACKLIGHT_DIR` | `/sys/class/backlight` | where the backlight device lives |
 | `DOSH_POWER_SUPPLY_DIR` | `/sys/class/power_supply` | where the battery is read from |
-| `DOSH_BAR_ASCII` | `0` | `1` uses words instead of Nerd Font glyphs |
+| `DOSH_BAR_ASCII` | `0` | `1` avoids Nerd Font glyphs: words in the bar, drawn cells for the battery |
+| `DOSH_BAR_PLAIN` | `0` | `1` forces the plain `[###--]` battery, whatever the fonts are |
 | `DOSH_PREVIEWS` | — | `0` stops the switcher photographing the screen at all |
 | `DOSH_PREVIEW_COMMAND` | `grim -g {geometry} -s 1 -t png {target}` | how a preview is taken; `{geometry}` is `"x,y wxh"` and needs quoting in a template |
 | `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data, user overrides, and `screen.json` |
@@ -342,6 +346,7 @@ window on another workspace cannot be pictured and falls back to its title.
 bin/dosh                 run dosh from a checkout
 dosh/                    the package
   palette.py             the only place a colour lives
+  fonts.py               what a font can actually draw, asked of fontconfig
   tokens.py              the shape and motion vocabulary: radii, type, durations
   appearance.py          the scheme and the motion switch, as a file
   anim.py                tweens on the GTK frame clock, and the easing curves

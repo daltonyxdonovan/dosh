@@ -151,6 +151,26 @@ moment the owner already acted is crying wolf.  And the plug/unplug flash fires 
 *plugged-ness*, not on the state -- charging → full is a change of state but not
 something the owner did, so it must not flash.
 
+The glyphs are *probed* rather than assumed, because a missing glyph is a tofu box and
+that is the one thing a shell must never show.  `dosh/fonts.py` asks fontconfig two
+different questions -- is a *patched* font installed (a family-name fact), and can *some*
+font draw this codepoint (a charset fact) -- and the battery then picks the best of four
+tiers it can actually render:
+
+| tier | glyphs | what it takes |
+| --- | --- | --- |
+| `nerd` | an icon ladder (empty → full, plus a bolt while charging) | a Nerd Font |
+| `cells` | `▮▮▮▯▯` -- solid cells with *outlined* empties | U+25AE in some font |
+| `blocks` | `████░` | U+2588 in some font |
+| `ascii` | `[####-]` | nothing: the floor |
+
+The colour is **markup**, not CSS, and that is the change that made the battery stop
+looking like a string: a gauge has a filled part and an empty part, and a stylesheet can
+only colour a module as a whole.  `DOSH_BAR_ASCII=1` drops the *patched* tier only -- its
+reason is a machine with no Nerd Font, and the cells are not Nerd Font glyphs, so the
+battery is not punished for a font problem it does not have.  `DOSH_BAR_PLAIN=1` is how to
+demand the ASCII floor outright.
+
 Nothing here imports gi: the watch loop is a plain `sleep`, not a `GLib` one, so the
 whole module (the reading, the drawing, and the frame arithmetic in `Animator`) is
 testable with no display, no bus and no battery -- a scratch directory stands in for

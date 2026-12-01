@@ -480,6 +480,28 @@ Still open on this one:
   be invisible to the camera while it waits -- a small protocol of its own.
 * **No live drag preview** for the back gesture (see the gestures section above).
 
+## The battery stops being ASCII
+
+The battery shipped as `[###--] 76%` and that was a debug string, not an instrument.  Two
+faults, and both are fixed:
+
+1. **It assumed glyphs instead of asking.**  `dosh/fonts.py` now asks fontconfig the two
+   genuinely different questions -- is a *patched* font installed (a family-name fact), and
+   can *some* font draw this codepoint (a charset fact) -- and `dosh/battery.py` picks the
+   best of four tiers it can actually render: a Nerd Font icon ladder with a bolt, a
+   two-colour cell gauge (`▮▮▮▯▯`), block elements, or ASCII.  A missing glyph is a tofu box,
+   which is the one thing a shell must never show, so nothing is assumed.
+2. **It could only be one colour.**  Waybar's stylesheet can colour a module *as a whole*,
+   so a bar coloured by CSS is a bar of one colour -- five identical cells.  The gauge is now
+   **markup**: the filled part in the state's colour, the empty part receding behind it, the
+   number a third, dimmer colour.  It is the two-tone that makes it read as an instrument.
+
+And one reading of an old flag had to change for any of it to reach the phone: this session
+sets `DOSH_BAR_ASCII=1`, so the battery stayed ASCII no matter what the fonts could do.  That
+flag exists because the phone's fonts have no *Nerd Font* glyphs -- and cells are not Nerd
+Font glyphs -- so it now drops the icon ladder and nothing else.  `DOSH_BAR_PLAIN=1` is the
+new, explicit way to demand the bracket bar.
+
 ## And the one thing that has not changed
 
 **None of this has been watched.**  There is no compositor on the machine this was written
