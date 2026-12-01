@@ -84,6 +84,24 @@ class ParseClientsTests(unittest.TestCase):
         entry = dict(PHONE_CLIENT, workspace={"id": -99, "name": "special:scratch"})
         self.assertEqual(focus.parse_clients(json.dumps([entry]))[0].workspace, -99)
 
+    def test_the_rectangle_is_read_because_a_preview_needs_it(self) -> None:
+        window = focus.parse_clients(json.dumps([PHONE_CLIENT]))[0]
+        self.assertEqual(window.at, (6, 6))
+        self.assertEqual(window.size, (528, 1188))
+
+    def test_a_malformed_rectangle_is_none_rather_than_a_crash(self) -> None:
+        # A preview cannot be asked for without a rectangle, so ``None`` is the useful
+        # answer -- and it has to survive whatever a compositor mid-upgrade reports.
+        self.assertIsNone(
+            focus.parse_clients(json.dumps([dict(PHONE_CLIENT, at=None)]))[0].at
+        )
+        self.assertIsNone(
+            focus.parse_clients(json.dumps([dict(PHONE_CLIENT, at=["x", "y"])]))[0].at
+        )
+        self.assertIsNone(
+            focus.parse_clients(json.dumps([dict(PHONE_CLIENT, size=[1])]))[0].size
+        )
+
     def test_an_unmapped_window_is_noted(self) -> None:
         entry = dict(PHONE_CLIENT, mapped=False)
         self.assertFalse(focus.parse_clients(json.dumps([entry]))[0].mapped)

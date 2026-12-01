@@ -70,6 +70,11 @@ class Window:
     workspace: Optional[int] = None  # the workspace id it lives on, or None
     hidden: bool = False  # on a workspace that is not showing
     mapped: bool = True
+    #: Top-left and size, in *layout* coordinates -- the same space ``grim -g`` wants, and
+    #: the reason a preview needs no scale arithmetic.  ``None`` when the compositor did
+    #: not report them, which is also the answer for a window that cannot be photographed.
+    at: Optional[Tuple[int, int]] = None
+    size: Optional[Tuple[int, int]] = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,16 @@ def class_for(program: str) -> str:
     return WINDOW_CLASSES.get(name, name)
 
 
+def _pair(value: Any) -> Optional[Tuple[int, int]]:
+    """A ``[x, y]`` or ``[w, h]`` out of hyprctl, or ``None`` when it is not one."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    try:
+        return (int(value[0]), int(value[1]))
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_clients(text: str) -> List[Window]:
     """Every window in a ``hyprctl -j clients`` document.
 
@@ -195,6 +210,8 @@ def parse_clients(text: str) -> List[Window]:
                 # yet: Hyprland reports it false for an X11 window before its
                 # first frame, and focusing one of those goes nowhere.
                 mapped=item.get("mapped") is not False,
+                at=_pair(item.get("at")),
+                size=_pair(item.get("size")),
             )
         )
     return windows
