@@ -858,6 +858,25 @@ def _doctor_checks() -> List[Tuple[str, str, str]]:
         soft=True,
     )
 
+    # Which battery glyphs this machine will actually get: the tiers are *probed* (see
+    # dosh/fonts.py), so "why is my battery plain?" is answered here rather than by reading
+    # the source.  Soft, because plenty of good phones have no Nerd Font.
+    from dosh import battery as battery_module
+
+    tier = battery_module.font_tier()
+    if tier is battery_module.ASCII_TIER:
+        glyphs_note = "nothing drawn is available (or DOSH_BAR_PLAIN=1): the plain bar"
+    elif tier.ladder:
+        glyphs_note = "a Nerd Font icon ladder ({0})".format(tier.ladder[0])
+    else:
+        glyphs_note = "a drawn cell gauge ({0})".format(tier.filled + tier.empty)
+    add(
+        "battery glyphs",
+        tier is not battery_module.ASCII_TIER,
+        "{0} tier: {1}".format(tier.name, glyphs_note),
+        soft=True,
+    )
+
     terminal = backends.terminal_argv()[0]
     add(
         "terminal ({0})".format(terminal),

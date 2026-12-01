@@ -162,6 +162,12 @@ class StatusAndDoctorTests(CliTestCase):
         _code, out, _err = self.dosh_output("doctor")
         self.assertIn("waybar config", out)
 
+    def test_doctor_says_which_battery_glyphs_this_machine_gets(self) -> None:
+        # The tiers are probed, so "why is my battery plain?" should be answerable from
+        # `dosh doctor` on the phone rather than by reading the source there.
+        _code, out, _err = self.dosh_output("doctor")
+        self.assertIn("battery glyphs", out)
+
 
 class PathsAndVersionTests(CliTestCase):
     def test_paths_prints_the_overrides(self) -> None:
