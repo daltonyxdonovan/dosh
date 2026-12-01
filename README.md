@@ -96,6 +96,11 @@ dosh notify toggle           # open the centre
 dosh status                  # what everything thinks it is doing
 ```
 
+If the phone has no Nerd Font, dosh fetches one for itself the first time it opens — the
+glyphs alone (3 MB, from a pinned Nerd Fonts release, verified by checksum), installed into
+your *user* fonts with no root and no package manager. `dosh fonts` says what is there, and
+`DOSH_FONTS=0` says don't.
+
 ## On the phone
 
 Tested against a Pixel 8 (`husky`) running postmarketOS + Hyprland. The pieces
@@ -111,7 +116,7 @@ tells you what actually matters):
 | keyboard | `squeekboard` | the Keyboard tile toggles its `sm.puri.OSK0` interface |
 | radios | `networkmanager`, `bluez` | the Wi-Fi and Bluetooth tiles |
 | locking | `elogind` (or `systemd`) | `loginctl lock-session` |
-| glyphs | a Nerd Font | the pill's bell; otherwise set `DOSH_BAR_ASCII=1` |
+| glyphs | a Nerd Font | the pill's bell and the battery's icons — `dosh fonts install` fetches one, or set `DOSH_BAR_ASCII=1` for words |
 | window pictures | `grim` | what the switcher's cards show; without it they are titles |
 
 Install, run, and put dosh in your compositor config:
@@ -198,6 +203,7 @@ dosh home                                            # show the homescreen
 dosh apps [list] [--json]                            # what is installed (the drawer's data)
 dosh apps open                                       # the app drawer
 dosh apps launch ID                                  # start one, by id or by name
+dosh fonts [status|install]                          # the Nerd Font, and installing it
 dosh settings [open]                                 # Wi-Fi, Bluetooth, sound, screen
 dosh switch [open|last]                              # the switcher, or back to the last window
 dosh back                                            # the back gesture
@@ -241,6 +247,7 @@ so a surface can be pointed somewhere harmless.
 | `DOSH_POWER_SUPPLY_DIR` | `/sys/class/power_supply` | where the battery is read from |
 | `DOSH_BAR_ASCII` | `0` | `1` avoids Nerd Font glyphs: words in the bar, drawn cells for the battery |
 | `DOSH_BAR_PLAIN` | `0` | `1` forces the plain `[###--]` battery, whatever the fonts are |
+| `DOSH_FONTS` | — | `0` stops dosh installing a Nerd Font for itself when one is missing |
 | `DOSH_PREVIEWS` | — | `0` stops the switcher photographing the screen at all |
 | `DOSH_PREVIEW_COMMAND` | `grim -g {geometry} -s 1 -t png {target}` | how a preview is taken; `{geometry}` is `"x,y wxh"` and needs quoting in a template |
 | `DOSH_CONFIG_DIR` | `~/.config/dosh` | installed data, user overrides, and `screen.json` |

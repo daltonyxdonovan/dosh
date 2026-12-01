@@ -502,6 +502,30 @@ flag exists because the phone's fonts have no *Nerd Font* glyphs -- and cells ar
 Font glyphs -- so it now drops the icon ladder and nothing else.  `DOSH_BAR_PLAIN=1` is the
 new, explicit way to demand the bracket bar.
 
+## The font dosh installs for itself
+
+Asked for directly: "make it auto install the nerd fonts if not found when dosh opens".  The
+finding that shaped it: the right thing to install is **not** a patched text font but the Nerd
+Fonts **Symbols-only** asset, because its own README says it is meant to be used as a
+fontconfig fallback -- so it adds the glyphs a shell needs without changing how the phone's
+text looks, and it is 3 MB rather than 20.
+
+`dosh/fonts.py` now installs it: pinned release *and* sha256 (verified against the real archive,
+`fdca3682…`, before any of this was written), unpacked **by name** so a zip cannot choose where
+its files land, into `$XDG_DATA_HOME/fonts` plus a fontconfig snippet, with no root and no
+package manager.  It runs when dosh *opens* -- a daemon thread in the two always-on processes,
+the notification daemon and `dosh session` -- and it deliberately does nothing in three of its
+four cases: a patched font is already installed, the owner set `DOSH_FONTS=0`, or an attempt was
+made in the last day (the stamp records the *attempt*, so a phone that booted offline does not
+refetch on every bar restart).
+
+`dosh fonts` says what is there; `dosh fonts install` does it by hand; `dosh doctor` reports it.
+
+**One thing to know on this phone.**  Its session sets `DOSH_BAR_ASCII=1`, which stops dosh using
+*Nerd Font* glyphs -- so even after this installs, the battery stays on the drawn-cell tier and
+the bar's buttons stay words.  That flag's reason is "this phone has no Nerd Font", and dosh has
+now fixed that: dropping the flag is what turns the icon ladder on.
+
 ## And the one thing that has not changed
 
 **None of this has been watched.**  There is no compositor on the machine this was written

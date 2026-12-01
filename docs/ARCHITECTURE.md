@@ -176,6 +176,31 @@ whole module (the reading, the drawing, and the frame arithmetic in `Animator`) 
 testable with no display, no bus and no battery -- a scratch directory stands in for
 sysfs.
 
+## The font it installs for itself
+
+dosh draws glyphs a phone may not have, and the honest fix is to *have* them: when no Nerd Font
+is found, dosh installs one.  `dosh/fonts.py` fetches the Nerd Fonts **Symbols-only** asset --
+the glyphs alone, meant to be used as a fontconfig fallback, so it *augments* whatever text
+font is already there instead of replacing it, and it is 3 MB rather than a family's 20.
+
+Four decisions, each one a thing this kind of feature gets wrong:
+
+* **Pinned, not latest.**  A version *and* a sha256, checked before anything is unpacked.  This
+  installs software on somebody's machine without asking twice, so what it installs has to be a
+  fact rather than a moving target.
+* **Unpacked by name.**  The files are read out of the archive *by name*, so a zip cannot
+  decide where its contents land, and a release that changed shape is a refusal rather than a
+  half-install.
+* **In the background, and once.**  The daemon and `dosh session` -- the two processes that are
+  always there when dosh opens -- start it on a thread, and a stamp file means a phone that
+  booted offline does not refetch three megabytes on every bar restart.  A font is never worth
+  holding up a shell, so nothing ever waits for it.
+* **Into the *user's* fonts.**  `$XDG_DATA_HOME/fonts` plus a fontconfig snippet under
+  `$XDG_CONFIG_HOME/fontconfig/conf.d`.  No root, no package manager, no `sudo`: a shell that is
+  a *client* has no business installing system packages, and it does not need to.
+
+`DOSH_FONTS=0` turns all of it off; `dosh fonts` says what is there.
+
 ## Layer shell is optional, and measured
 
 Everything that draws goes through `theme.configure_layer`, which returns
