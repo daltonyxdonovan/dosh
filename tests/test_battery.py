@@ -9,12 +9,13 @@ logic was kept out of the ``sleep`` loop: a stream can be stepped by hand.
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from dosh import battery, stream
+from dosh import battery, palette, stream
 
 
 class SupplyTree:
@@ -101,49 +102,88 @@ class StateTests(unittest.TestCase):
         self.assertEqual(self.state(status="unknowable", on_ac=False), battery.DISCHARGING)
 
 
-class TextTests(unittest.TestCase):
-    def text(self, reading, **kwargs) -> str:
-        return battery.text(reading, ascii_only=False, **kwargs)
+class GaugeTests(unittest.TestCase):
+    """The picture itself: cells for most fonts, an icon ladder for a patched one."""
 
-    def test_a_discharging_bar_is_the_honest_fraction(self) -> None:
+    def test_cells_fill_from_the_left(self) -> None:
+        # The empties are *outlined* (U+25AF), which is what makes five of them read as a
+        # gauge rather than as a bar of one colour.
+        self.assertEqual(
+            battery.gauge(battery.BY_NAME["cells"], filled=3),
+            "\u25ae\u25ae\u25ae\u25af\u25af",
+        )
+
+    def test_ascii_keeps_its_brackets(self) -> None:
+        # Cells say "battery" on their own; hashes need the outline to say it for them.
+        self.assertEqual(battery.gauge(battery.ASCII_TIER, filled=2), "[##---]")
+
+    def test_the_ladder_has_a_rung_per_step(self) -> None:
+        nerd = battery.BY_NAME["nerd"]
+        rungs = [battery.gauge(nerd, filled=count) for count in range(6)]
+        self.assertEqual(rungs, list(nerd.ladder) + [nerd.ladder[-1]])
+
+    def test_the_ladder_survives_a_nonsense_count(self) -> None:
+        nerd = battery.BY_NAME["nerd"]
+        self.assertEqual(battery.gauge(nerd, filled=-5), nerd.ladder[0])
+        self.assertEqual(battery.gauge(nerd, filled=99), nerd.ladder[-1])
+
+
+class TextTests(unittest.TestCase):
+    """``text`` is the *plain* form, and it takes its tier explicitly -- which is the only
+    way these can be stated: the tier in force is a fact about the machine, by design."""
+
+    CELLS = "\u25ae"
+    EMPTY = "\u25af"
+
+    def text(self, reading, **kwargs) -> str:
+        kwargs.setdefault("tier", battery.BY_NAME["cells"])
+        return battery.text(reading, **kwargs)
+
+    def test_a_discharging_gauge_is_the_honest_fraction(self) -> None:
         reading = battery.Reading(True, 60, "discharging", False)
-        bar = "[{0}{1}] 60%".format(battery.FULL_CELL * 3, battery.EMPTY_CELL * 2)
-        self.assertEqual(self.text(reading), bar)
+        self.assertEqual(self.text(reading), "{0} 60%".format(self.CELLS * 3 + self.EMPTY * 2))
 
     def test_a_low_battery_still_draws_one_cell(self) -> None:
-        # 6% of five cells rounds to nothing; an empty bar reads as dead, and a dead
+        # 6% of five cells rounds to nothing; an empty gauge reads as dead, and a dead
         # battery is not one that is still holding a charge.
         reading = battery.Reading(True, 6, "discharging", False)
-        bar = "[{0}{1}] 6%".format(battery.FULL_CELL, battery.EMPTY_CELL * 4)
-        self.assertEqual(self.text(reading), bar)
+        self.assertEqual(self.text(reading), "{0} 6%".format(self.CELLS + self.EMPTY * 4))
 
     def test_zero_is_empty(self) -> None:
         reading = battery.Reading(True, 0, "discharging", False)
-        self.assertEqual(self.text(reading), "[{0}] 0%".format(battery.EMPTY_CELL * 5))
+        self.assertEqual(self.text(reading), "{0} 0%".format(self.EMPTY * 5))
 
     def test_charging_walks_the_frames(self) -> None:
         reading = battery.Reading(True, 50, "charging", True)
         filled = [
-            self.text(reading, frame=frame).count(battery.FULL_CELL)
+            self.text(reading, frame=frame).count(self.CELLS)
             for frame in range(len(battery.CHARGE_FRAMES))
         ]
         self.assertEqual(filled, list(battery.CHARGE_FRAMES))
-        # ...and it starts and ends empty, so the loop has no seam.
+        # ...and it starts and ends near empty, so the loop has no seam.
         self.assertEqual(filled[0], 1)
         self.assertEqual(filled[-1], battery.CHARGE_FRAMES[-1])
 
-    def test_ascii_mode_uses_plain_characters(self) -> None:
+    def test_the_ascii_tier_is_plain_characters_only(self) -> None:
         reading = battery.Reading(True, 60, "discharging", False)
-        self.assertEqual(battery.text(reading, ascii_only=True), "[###--] 60%")
-        self.assertNotIn(battery.FULL_CELL, battery.text(reading, ascii_only=True))
+        plain = battery.text(reading, tier=battery.ASCII_TIER)
+        self.assertEqual(plain, "[###--] 60%")
+        for glyph in (self.CELLS, self.EMPTY, "\u2588"):
+            self.assertNotIn(glyph, plain)
+
+    def test_the_nerd_tier_says_charging_with_a_bolt(self) -> None:
+        nerd = battery.BY_NAME["nerd"]
+        charging = battery.Reading(True, 50, "charging", True)
+        self.assertTrue(battery.text(charging, tier=nerd).startswith(nerd.bolt))
+        still = battery.Reading(True, 50, "discharging", False)
+        self.assertFalse(battery.text(still, tier=nerd).startswith(nerd.bolt))
 
     def test_no_battery_is_no_text(self) -> None:
         self.assertEqual(self.text(battery.Reading(present=False)), "")
 
-    def test_missing_capacity_is_the_bar_alone(self) -> None:
+    def test_missing_capacity_is_the_gauge_alone(self) -> None:
         reading = battery.Reading(True, None, "charging", True)
         self.assertNotIn("%", self.text(reading))
-        self.assertTrue(self.text(reading).startswith("["))
 
 
 class ClassTests(unittest.TestCase):
@@ -264,12 +304,17 @@ class AsciiModeTests(unittest.TestCase):
         # reach it -- a previous version lost the return statement off this function and
         # every test still passed, because nothing asked for the environment at all.
         reading = battery.Reading(True, 60, "discharging", False)
-        with mock.patch.dict("os.environ", {"DOSH_BAR_ASCII": "1"}):
+        with mock.patch.dict("os.environ", {battery.PLAIN_ENV: "1"}):
             self.assertEqual(battery.text(reading), "[###--] 60%")
-        with mock.patch.dict("os.environ", {"DOSH_BAR_ASCII": "0"}):
-            self.assertEqual(battery.text(reading), "[{0}{1}] 60%".format(
-                battery.FULL_CELL * 3, battery.EMPTY_CELL * 2
-            ))
+
+    def test_ascii_mode_no_longer_forces_the_bracket_bar(self) -> None:
+        # It used to, and that is the reading of the flag this fixes: DOSH_BAR_ASCII exists
+        # because the fonts have no *Nerd Font* glyphs, and the cells are not Nerd Font
+        # glyphs -- so the ladder goes, and the gauge stays.
+        reading = battery.Reading(True, 60, "discharging", False)
+        with mock.patch.dict("os.environ", {"DOSH_BAR_ASCII": "1"}):
+            text = battery.text(reading)
+        self.assertNotIn(battery.BY_NAME["nerd"].ladder[-1], text)
 
 
 class SummaryTests(unittest.TestCase):
@@ -298,6 +343,118 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+class FakeFontconfig:
+    """A fontconfig that says whatever a test tells it to."""
+
+    def __init__(self, *, nerd: bool = False, glyphs=()) -> None:
+        self.nerd = nerd
+        self.glyphs = set(glyphs)
+        self.calls = []
+
+    def __call__(self, argv, timeout=None, **_kwargs):
+        self.calls.append(list(argv))
+        if argv[1] == ":family":
+            out = "FiraCode Nerd Font\n" if self.nerd else "Ubuntu\n"
+        else:
+            code = int(argv[1].split("=", 1)[1], 16)
+            out = "DejaVu Sans\n" if code in self.glyphs else ""
+        return subprocess.CompletedProcess(list(argv), 0, out, "")
+
+
+class TierProbeTests(unittest.TestCase):
+    """Which glyphs are used is *asked of the machine*, not assumed: a missing glyph is a
+    tofu box, and that is the one thing a shell must never show."""
+
+    def test_a_nerd_font_wins(self) -> None:
+        self.assertEqual(battery.probe_tier(run=FakeFontconfig(nerd=True)).name, "nerd")
+
+    def test_no_patched_glyphs_skips_the_ladder_but_still_probes_the_drawn_ones(self) -> None:
+        # This is what DOSH_BAR_ASCII=1 means for the battery: the flag exists because the
+        # fonts have no *Nerd Font* glyphs, and cells are not Nerd Font glyphs.
+        fake = FakeFontconfig(nerd=True, glyphs={0x25AE})
+        self.assertEqual(battery.probe_tier(run=fake, patched=False).name, "cells")
+        self.assertEqual(battery.probe_tier(run=fake).name, "nerd")
+
+    def test_cells_beat_blocks(self) -> None:
+        fake = FakeFontconfig(glyphs={0x25AE, 0x2588})
+        self.assertEqual(battery.probe_tier(run=fake).name, "cells")
+
+    def test_blocks_when_the_cells_are_missing(self) -> None:
+        self.assertEqual(battery.probe_tier(run=FakeFontconfig(glyphs={0x2588})).name, "blocks")
+
+    def test_ascii_when_nothing_else_can_be_drawn(self) -> None:
+        self.assertIs(battery.probe_tier(run=FakeFontconfig()), battery.ASCII_TIER)
+
+    def test_it_asks_about_the_codepoints_the_tiers_draw_with(self) -> None:
+        fake = FakeFontconfig(glyphs={0x25AE})
+        battery.probe_tier(run=fake)
+        asked = [call[1] for call in fake.calls if call[1] != ":family"]
+        self.assertEqual(asked, [":charset=25ae"])
+
+    def test_dosh_bar_ascii_drops_the_ladder_but_not_the_drawn_tiers(self) -> None:
+        fake = FakeFontconfig(nerd=True, glyphs={0x25AE})
+        self.assertEqual(battery.font_tier(ascii_only=True, run=fake).name, "cells")
+
+    def test_dosh_bar_plain_demands_the_floor(self) -> None:
+        with mock.patch.dict("os.environ", {battery.PLAIN_ENV: "1"}):
+            self.assertIs(battery.font_tier(), battery.ASCII_TIER)
+
+
+class ColourTests(unittest.TestCase):
+    """The colours are palette *names*, so the palette stays the only place one lives."""
+
+    def test_charging_is_the_accent(self) -> None:
+        self.assertEqual(
+            battery.fill_colour(battery.Reading(True, 50, "charging", True)), "orange"
+        )
+
+    def test_warning_is_the_soft_accent_and_critical_blinks(self) -> None:
+        low = battery.Reading(True, 15, "discharging", False)
+        self.assertEqual(battery.fill_colour(low), "orange_soft")
+        dead = battery.Reading(True, 5, "discharging", False)
+        self.assertNotEqual(
+            battery.fill_colour(dead, frame=0), battery.fill_colour(dead, frame=1)
+        )
+
+    def test_a_charging_battery_is_never_alarmed(self) -> None:
+        # 4% on a cable is being fixed, not dying.
+        self.assertEqual(
+            battery.fill_colour(battery.Reading(True, 4, "charging", True)), "orange"
+        )
+
+
+class MarkupTests(unittest.TestCase):
+    """The gauge is two colours, which is the whole reason this is markup and not CSS."""
+
+    def markup(self, reading, **kwargs) -> str:
+        kwargs.setdefault("tier", battery.BY_NAME["cells"])
+        return battery.markup(reading, **kwargs)
+
+    def test_the_filled_and_the_empty_halves_are_two_colours(self) -> None:
+        text = self.markup(battery.Reading(True, 60, "discharging", False))
+        self.assertIn(palette.color("fg"), text)
+        self.assertIn(palette.color("fg_faint"), text)
+
+    def test_the_number_is_the_third_colour(self) -> None:
+        text = self.markup(battery.Reading(True, 60, "discharging", False))
+        self.assertIn(palette.color("fg_dim"), text)
+
+    def test_the_colours_follow_the_scheme(self) -> None:
+        text = self.markup(battery.Reading(True, 60, "discharging", False), scheme="light")
+        self.assertIn(palette.color("fg", scheme="light"), text)
+        self.assertNotIn(palette.color("fg", scheme="dark"), text)
+
+    def test_a_nerd_tier_glyph_is_one_colour_and_needs_no_empty_half(self) -> None:
+        nerd = battery.BY_NAME["nerd"]
+        text = self.markup(battery.Reading(True, 50, "charging", True), tier=nerd)
+        self.assertIn(nerd.bolt, text)
+        self.assertNotIn("\u25af", text)
+
+    def test_no_battery_is_no_markup(self) -> None:
+        self.assertEqual(self.markup(battery.Reading(present=False)), "")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
 

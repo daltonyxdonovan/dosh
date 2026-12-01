@@ -9,10 +9,14 @@ waybar custom module -- exactly as :func:`dosh.bar.watch` streams the pill -- wh
 text fills while the cable is in and whose colour blinks when the battery is nearly
 gone.  A tap opens Settings, which is where the screen timeout and the rest live.
 
-The readout is font-safe on purpose.  This phone has no Nerd Font -- the bar runs
-``DOSH_BAR_ASCII=1`` for exactly that reason -- so nothing here is a glyph only a
-patched font has: the bar is five block elements, and ASCII mode swaps them for
-``#``/``-``.  That is the difference between an animation and a row of tofu.
+The glyphs are *probed*, not assumed.  This phone has no Nerd Font -- the bar runs
+``DOSH_BAR_ASCII=1`` for exactly that reason -- but that is a reason to avoid *patched*
+glyphs, not a reason to print a debug string.  A missing glyph is a tofu box and must never
+be shown, so :mod:`dosh.fonts` is asked what this machine can really draw and the battery
+uses the best of four tiers it can render: a Nerd Font icon ladder, solid-and-outlined cells
+(``▮▮▮▯▯``), block elements, or ASCII.  And the colour is *markup*, not CSS, because a gauge
+has two halves -- filled and empty -- and a stylesheet can only colour a module as a whole,
+which is exactly what made this read as a string instead of an instrument.
 
 The polish is in the *transitions*, because that is what the owner asked for:
 
@@ -41,20 +45,73 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from dosh import stream, util
+from dosh import appearance, fonts, palette, stream, util
 
 #: Where the kernel exports every power supply.  Overridable so tests (and a phone
 #: that names it otherwise) can point elsewhere: ``DOSH_POWER_SUPPLY_DIR``.
 DEFAULT_SUPPLY_DIR = "/sys/class/power_supply"
 SUPPLY_ENV = "DOSH_POWER_SUPPLY_DIR"
 
-#: The bar is five cells wide, and only ever those: the module shares a bar with the
+#: ``DOSH_BAR_PLAIN=1`` demands the ASCII floor outright -- bracket bar, whatever the fonts
+#: are.  It is a second variable because it is a different ask from ``DOSH_BAR_ASCII``; see
+#: :func:`plain_mode`.
+PLAIN_ENV = "DOSH_BAR_PLAIN"
+
+#: The gauge is five cells wide, and only ever those: the module shares a bar with the
 #: pill, and a readout that changes width every tick would shove everything left of it.
 CELLS = 5
-FULL_CELL = "\u2588"  # █  full block -- a plain Unicode block, not a Nerd Font glyph
-EMPTY_CELL = "\u2591"  # ░  light shade
-ASCII_FULL = "#"
-ASCII_EMPTY = "-"
+
+
+@dataclass(frozen=True)
+class Tier:
+    """One way of drawing a battery, and what it takes to be able to draw it that way.
+
+    A missing glyph is a tofu box -- the one thing a shell must never show -- so the tiers
+    are *probed* (:func:`probe_tier`) rather than assumed, and the next-best is used when
+    the best cannot be drawn.  There are two shapes here because the best one really is a
+    different shape: an icon ladder, where one glyph carries the whole charge, versus cells,
+    where the picture is built out of a full glyph repeated.
+    """
+
+    name: str
+    filled: str = ""
+    empty: str = ""
+    #: A glyph that means "charging" on its own, for tiers whose family has one.
+    bolt: str = ""
+    #: The rungs of an icon ladder, empty first, when the tier is an icon and not a bar.
+    ladder: Tuple[str, ...] = ()
+    #: The codepoint to ask fontconfig about, or ``None`` for the always-drawable floor.
+    probe: Optional[int] = None
+    #: Whether the tier needs a *patched* font, which is a family-name question and not a
+    #: codepoint one.
+    patched: bool = False
+    #: Brackets, kept only for the ASCII tier -- where cells cannot say "battery" on their
+    #: own and the outline does it.
+    wrap: Tuple[str, str] = ("", "")
+
+
+#: The tiers, best first.  The Nerd Font ladder is Font Awesome's battery family (the icons
+#: dosh's bar config carried before the battery became dosh's own, so they are known to be
+#: in the patched fonts people actually install); the cells are U+25AE/U+25AF, which most
+#: phone fonts have and which look like a gauge because the empty ones are *outlined*; the
+#: blocks are the widest-supported drawn glyphs there are; and the floor is ASCII.
+TIERS: Tuple[Tier, ...] = (
+    Tier(
+        "nerd",
+        ladder=("\uf244", "\uf243", "\uf242", "\uf241", "\uf240"),
+        bolt="\uf0e7",
+        patched=True,
+    ),
+    Tier("cells", filled="\u25ae", empty="\u25af", probe=0x25AE),
+    Tier("blocks", filled="\u2588", empty="\u2591", probe=0x2588),
+    Tier("ascii", filled="#", empty="-", wrap=("[", "]")),
+)
+
+#: The tiers by name, for callers (and tests) that want one in particular.
+BY_NAME = {tier.name: tier for tier in TIERS}
+
+#: The always-drawable floor.
+ASCII_TIER = TIERS[-1]
 
 #: What the battery is doing.  The first four are what ``state_of`` returns for a
 #: battery that is present; ``UNKNOWN`` is the one answer for "there is no battery".
@@ -219,13 +276,28 @@ def state_of(reading: Reading) -> str:
 
 
 def ascii_mode() -> bool:
-    """Whether to draw with ``#``/``-`` instead of block elements.
+    """Whether to avoid *Nerd Font* glyphs.
 
     The same ``DOSH_BAR_ASCII`` the pill and the bar honour.  Spelled here rather than
     imported from :mod:`dosh.bar`, which imports gi: this module has to stay usable
     (and testable) on a machine with no GTK at all.
+
+    What it means *here* is "no patched glyphs" rather than "no glyphs": see
+    :func:`font_tier`.
     """
     return util.parse_bool(os.environ.get("DOSH_BAR_ASCII")) is True
+
+
+def plain_mode() -> bool:
+    """Whether the owner demanded the ASCII floor outright.
+
+    ``DOSH_BAR_ASCII=1`` is the common, weaker request -- this phone's fonts have no Nerd
+    Font glyphs -- and dosh answers it by dropping the icon ladder and using whatever drawn
+    glyphs the fonts *do* have.  This is the flag for someone who wants the bracket bar
+    whatever the fonts are, and it is a separate variable because the two are genuinely
+    different asks.
+    """
+    return util.parse_bool(os.environ.get(PLAIN_ENV)) is True
 
 
 # ---------------------------------------------------------------------------
@@ -233,28 +305,118 @@ def ascii_mode() -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _cells(filled: int, *, cells: int = CELLS, ascii_only: bool = False) -> str:
-    """A bar of ``cells`` cells with ``filled`` of them full, in brackets."""
-    full = ASCII_FULL if ascii_only else FULL_CELL
-    empty = ASCII_EMPTY if ascii_only else EMPTY_CELL
-    count = max(0, min(cells, int(filled)))
-    return "[{0}{1}]".format(full * count, empty * (cells - count))
+def probe_tier(*, run: Any = None, patched: bool = True) -> Tier:
+    """Ask fontconfig which tier this machine can actually draw.
+
+    ``patched=False`` skips the Nerd Font ladder -- see :func:`font_tier` for why that is not
+    the same as demanding ASCII -- and everything else here is a codepoint question: the two
+    kinds of question :mod:`dosh.fonts` exists to answer.  The ASCII floor is always
+    drawable, so there is always an answer.
+    """
+    if patched and fonts.has_nerd_font(run=run):
+        return TIERS[0]
+    for tier in TIERS[1:-1]:
+        if tier.probe is not None and fonts.has_glyph(tier.probe, run=run):
+            return tier
+    return ASCII_TIER
+
+
+#: The probed tiers, remembered by whether patched glyphs were allowed: probing shells out to
+#: fontconfig, and the font set does not change under a running session.
+_TIERS: Dict[bool, Tier] = {}
+
+
+def font_tier(
+    *,
+    ascii_only: Optional[bool] = None,
+    run: Any = None,
+    refresh: bool = False,
+) -> Tier:
+    """The tier in force, probed once and remembered.
+
+    ``ascii_only`` -- which is ``DOSH_BAR_ASCII=1`` -- drops the **patched** tier and nothing
+    else.  That is a deliberate reading of the flag rather than a literal one: the flag exists
+    because this phone's fonts have no Nerd Font glyphs, and the cells (``▮▯``) and the block
+    elements are not Nerd Font glyphs.  Honouring the *reason* means the battery stops being
+    punished for a font problem it does not have, while the config's own Nerd Font glyphs
+    (the bell, the home button) still become words.  :data:`PLAIN_ENV` is how to demand ASCII
+    outright.
+
+    Passing ``run`` goes straight to the probe without caching, which is how tests reach it.
+    """
+    if plain_mode():
+        return ASCII_TIER
+    no_patched = ascii_mode() if ascii_only is None else ascii_only
+    if run is None and not refresh and no_patched in _TIERS:
+        return _TIERS[no_patched]
+    chosen = probe_tier(run=run, patched=not no_patched)
+    if run is None:
+        _TIERS[no_patched] = chosen
+    return chosen
 
 
 def _filled(reading: Reading, *, frame: int, cells: int = CELLS) -> int:
     """How many cells to fill right now.
 
-    While charging the number comes from the animation, not from capacity: the whole
-    point of a charging animation is that it moves, and the capacity is right there
-    beside it as digits.  Everything else is the honest fraction of the bar.
+    While charging the number comes from the animation, not from capacity: the whole point
+    of a charging animation is that it moves, and the capacity is right there beside it as
+    digits.  Everything else is the honest fraction of the gauge.
     """
     if state_of(reading) == CHARGING:
         return CHARGE_FRAMES[frame % len(CHARGE_FRAMES)]
     if reading.capacity is None or reading.capacity <= 0 or cells <= 0:
         return 0
-    # At least one cell whenever there is any charge: a 6% battery that draws an
-    # empty bar reads as dead, and a dead battery has no bar to draw.
+    # At least one cell whenever there is any charge: a 6% battery that draws an empty
+    # gauge reads as dead, and a dead battery has no gauge to draw.
     return max(1, round(reading.capacity / 100.0 * cells))
+
+
+def gauge(tier: Tier, *, filled: int, cells: int = CELLS) -> str:
+    """The picture of the charge, in one tier's glyphs.
+
+    Either a rung of an icon ladder -- five icons for five steps, which is how a phone draws
+    a battery everywhere -- or ``cells`` cells with the filled ones repeated.
+    """
+    count = max(0, min(cells, int(filled)))
+    if tier.ladder:
+        if cells <= 1 or len(tier.ladder) == 1:
+            return tier.ladder[-1] if count else tier.ladder[0]
+        rung = int(round(count * (len(tier.ladder) - 1) / float(cells - 1)))
+        return tier.ladder[max(0, min(len(tier.ladder) - 1, rung))]
+    head, tail = tier.wrap
+    return "{0}{1}{2}{3}".format(
+        head, tier.filled * count, tier.empty * (cells - count), tail
+    )
+
+
+#: Which palette colour each state's gauge is drawn in -- by *name*, so the palette stays the
+#: only place a colour lives.  The stylesheet used to say this and can no longer: the filled
+#: and the empty halves of one gauge are two different colours, so it has to be markup.
+STATE_COLOURS = {
+    CHARGING: "orange",
+    FULL: "orange",
+    PLUGGED: "fg_dim",
+    DISCHARGING: "fg",
+}
+
+
+def fill_colour(reading: Reading, *, frame: int = 0) -> str:
+    """The palette *name* for the filled part: the state's colour, blink and all.
+
+    The blink is the same alternation the CSS classes carry (``blink0``/``blink1``), done
+    here too because a two-colour gauge cannot be coloured by a stylesheet.
+    """
+    state = state_of(reading)
+    if state == DISCHARGING and reading.capacity is not None:
+        if reading.capacity <= CRITICAL_AT:
+            return "orange" if frame % BLINK_FRAMES == 0 else "fg_faint"
+        if reading.capacity <= WARNING_AT:
+            return "orange_soft"
+    return STATE_COLOURS.get(state, "fg")
+
+
+def _number(reading: Reading) -> str:
+    return "" if reading.capacity is None else "{0}%".format(reading.capacity)
 
 
 def text(
@@ -263,18 +425,69 @@ def text(
     frame: int = 0,
     cells: int = CELLS,
     ascii_only: Optional[bool] = None,
+    tier: Optional[Tier] = None,
 ) -> str:
-    """The module's text: ``[████░] 76%``, or ``""`` when there is no battery.
+    """The module's text, plain: a gauge and the number, or ``""`` when there is no battery.
 
-    Bytes and digits only, so it is legible in any font -- see the module docstring.
+    The tier decides the glyphs, and a bolt -- where the tier's family has one -- says
+    "charging" without the animation having to be watched for a whole cycle.
     """
     if not reading.present:
         return ""
-    plain = ascii_mode() if ascii_only is None else ascii_only
-    bar = _cells(_filled(reading, frame=frame, cells=cells), cells=cells, ascii_only=plain)
-    if reading.capacity is None:
-        return bar
-    return "{0} {1}%".format(bar, reading.capacity)
+    chosen = tier if tier is not None else font_tier(ascii_only=ascii_only)
+    picture = gauge(chosen, filled=_filled(reading, frame=frame, cells=cells), cells=cells)
+    if chosen.bolt and state_of(reading) == CHARGING:
+        picture = chosen.bolt + picture
+    number = _number(reading)
+    return "{0} {1}".format(picture, number) if number else picture
+
+
+def markup(
+    reading: Reading,
+    *,
+    frame: int = 0,
+    cells: int = CELLS,
+    ascii_only: Optional[bool] = None,
+    scheme: Optional[str] = None,
+    tier: Optional[Tier] = None,
+) -> str:
+    """The module's text, coloured -- which is the whole reason it is markup and not CSS.
+
+    A gauge has two colours in it: the filled part in the state's colour, and the empty part
+    receding behind it.  A stylesheet can only colour the module as a whole, so a bar
+    coloured by CSS is a bar of one colour -- which is exactly what made this read as a
+    *string* instead of an instrument.  The number is a third colour, dimmer than both, so
+    the gauge is the figure and the digits are the annotation.
+    """
+    if not reading.present:
+        return ""
+    chosen = tier if tier is not None else font_tier(ascii_only=ascii_only)
+    count = max(0, min(cells, _filled(reading, frame=frame, cells=cells)))
+    on = palette.color(fill_colour(reading, frame=frame), scheme=scheme)
+    off = palette.color("fg_faint", scheme=scheme)
+    dim = palette.color("fg_dim", scheme=scheme)
+
+    if chosen.ladder:
+        # One glyph carries the whole charge, so there is no empty half to colour.
+        picture = "<span foreground='{0}'>{1}</span>".format(
+            on, gauge(chosen, filled=count, cells=cells)
+        )
+    else:
+        head, tail = chosen.wrap
+        full = chosen.filled * count
+        rest = chosen.empty * max(0, cells - count)
+        picture = (
+            "{0}<span foreground='{1}'>{2}</span>"
+            "<span foreground='{3}'>{4}</span>{5}"
+        ).format(head, on, full, off, rest, tail)
+
+    if chosen.bolt and state_of(reading) == CHARGING:
+        picture = "<span foreground='{0}'>{1}</span>{2}".format(on, chosen.bolt, picture)
+
+    number = _number(reading)
+    if not number:
+        return picture
+    return "{0} <span foreground='{1}'>{2}</span>".format(picture, dim, number)
 
 
 def classes(
@@ -316,11 +529,15 @@ def payload(
     frame: int = 0,
     ascii_only: Optional[bool] = None,
     flash: str = "",
+    scheme: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """The dict waybar's ``return-type: json`` module expects."""
+    """The dict waybar's ``return-type: json`` module expects.
+
+    The text is *markup*: a gauge is two colours and a stylesheet can only ever give it one.
+    """
     capacity = reading.capacity if reading.capacity is not None else 0
     return {
-        "text": text(reading, frame=frame, ascii_only=ascii_only),
+        "text": markup(reading, frame=frame, ascii_only=ascii_only, scheme=scheme),
         "class": classes(reading, frame=frame, flash=flash),
         "tooltip": tooltip(reading),
         "percentage": max(0, min(100, int(capacity))),
@@ -333,10 +550,11 @@ def render(
     frame: int = 0,
     ascii_only: Optional[bool] = None,
     flash: str = "",
+    scheme: Optional[str] = None,
 ) -> str:
     """One JSON line for the module."""
     return json.dumps(
-        payload(reading, frame=frame, ascii_only=ascii_only, flash=flash),
+        payload(reading, frame=frame, ascii_only=ascii_only, flash=flash, scheme=scheme),
         ensure_ascii=False,
     )
 
@@ -367,8 +585,11 @@ class Animator:
     Kept separate from the loop, too, so it can be stepped by hand in a test.
     """
 
-    def __init__(self, *, ascii_only: Optional[bool] = None) -> None:
+    def __init__(
+        self, *, ascii_only: Optional[bool] = None, scheme: Optional[str] = None
+    ) -> None:
         self.ascii_only = ascii_only
+        self.scheme = scheme
         self._frame = 0
         self._plugged: Optional[bool] = None
 
@@ -399,7 +620,13 @@ class Animator:
             self._frame += 1
         else:
             self._frame = 0
-        return render(reading, frame=self._frame, ascii_only=self.ascii_only, flash=flash)
+        return render(
+            reading,
+            frame=self._frame,
+            ascii_only=self.ascii_only,
+            flash=flash,
+            scheme=self.scheme,
+        )
 
 
 def watch(
@@ -428,7 +655,7 @@ def watch(
     except ValueError:  # not the main thread; nothing to install, nothing to fail
         pass
 
-    animator = Animator(ascii_only=ascii_only)
+    animator = Animator(ascii_only=ascii_only, scheme=appearance.scheme())
     try:
         while True:
             if not emitter.send(animator.step(read(root))):
