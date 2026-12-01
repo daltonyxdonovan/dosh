@@ -70,6 +70,17 @@ def waybar_dir() -> Path:
     return state_dir() / "run"
 
 
+def preview_dir() -> Path:
+    """Where the switcher's window previews are written, and deleted from.
+
+    Under the *state* directory, not the runtime one, because a preview is a file a
+    ``Gtk.Picture`` reads by path and the runtime directory is for sockets -- but they
+    are transient: dosh deletes them the moment the switcher closes, so no picture of
+    the owner's screen is left lying about.
+    """
+    return state_dir() / "previews"
+
+
 def user_config_home() -> Path:
     """``$XDG_CONFIG_HOME`` (the *parent* of :func:`config_dir`)."""
     return Path(_env("XDG_CONFIG_HOME") or str(Path.home() / ".config"))
