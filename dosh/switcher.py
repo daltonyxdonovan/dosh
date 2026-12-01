@@ -19,7 +19,8 @@ own.  What is here already makes a phone with no keyboard navigable.
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Tuple
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
 
 import gi
 
@@ -27,7 +28,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
-from dosh import anim, focus, theme, util, widgets  # noqa: E402
+from dosh import anim, focus, previews, theme, util, widgets  # noqa: E402
 
 APPLICATION_ID = "io.dosh.Switch"
 LAYER_NAMESPACE = "dosh-switch"
@@ -37,6 +38,11 @@ LAYER_NAMESPACE = "dosh-switch"
 CARD_WIDTH = 168
 MIN_COLUMNS = 1
 MAX_COLUMNS = 3
+
+#: A card's preview box, in logical pixels.  The capture is *cropped to this shape* (see
+#: :mod:`dosh.previews`), so nothing here scales or clips anything: the picture arrives the
+#: shape of the hole it goes in.  Fixed, so every card in the grid is the same size.
+PREVIEW_SIZE = (168, 120)
 
 #: Shown when there is nothing to switch to.  The hint names the way out rather than
 #: apologising: an empty switcher on a fresh phone is normal.
@@ -67,16 +73,44 @@ def columns_for(width: int) -> int:
     return max(MIN_COLUMNS, min(MAX_COLUMNS, int(width) // CARD_WIDTH))
 
 
+def preview_frame(path: str) -> Optional[Gtk.Widget]:
+    """A window's picture, or ``None`` when the file has gone.
+
+    ``Gtk.Picture`` reads the path when it draws, so a preview deleted underneath it (the
+    switcher clears them on the way out) would draw an empty rectangle in the middle of the
+    grid.  Checking first means a card is either a picture or the title it always was.
+    """
+    if not Path(path).exists():
+        return None
+    picture = Gtk.Picture.new_for_filename(path)
+    picture.set_content_fit(Gtk.ContentFit.COVER)
+    picture.set_size_request(*PREVIEW_SIZE)
+    picture.add_css_class("switch-card-preview")
+    return picture
+
+
 def card(
     window: focus.Window,
     *,
     on_pick: Callable[[focus.Window], None],
     on_kill: Callable[[focus.Window], None],
+    preview: Optional[str] = None,
 ) -> Gtk.Widget:
-    """One window: its title, its app, and a tap to raise it (plus a way to close it)."""
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    """One window: what it looks like, what it is, and how to leave it.
+
+    The preview is optional on purpose -- a window on another workspace cannot be
+    photographed at all (see :mod:`dosh.previews`) -- and a card without one is the card
+    this surface shipped with, which is why the fallback is a *missing picture* and not a
+    missing card.
+    """
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     box.add_css_class("switch-card")
     title, subtitle = window_label(window)
+
+    if preview is not None:
+        frame = preview_frame(preview)
+        if frame is not None:
+            box.append(frame)
 
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     heading = widgets.label(title, "switch-card-title")
@@ -117,6 +151,7 @@ class Switcher(Gtk.Application):
         self.content: Optional[Gtk.Widget] = None
         self.scroller: Optional[Gtk.ScrolledWindow] = None
         self._appear: Optional[anim.Appear] = None
+        self._previews: Dict[str, str] = {}
 
     # -- application lifecycle -------------------------------------------
 
@@ -201,8 +236,13 @@ class Switcher(Gtk.Application):
 
     # -- filling ---------------------------------------------------------
 
-    def _fill(self) -> None:
-        """Rebuild the grid from the windows that are open *now*."""
+    def _fill(self, *, capture: bool = True) -> None:
+        """Rebuild the grid from the windows that are open *now*.
+
+        ``capture`` is ``False`` for a refresh that happens while the switcher is *on
+        screen* -- closing a window leaves you looking at it -- because a photograph taken
+        now would be a photograph of the switcher.
+        """
         if self.scroller is None:
             return
         found = focus.clients()
@@ -216,6 +256,8 @@ class Switcher(Gtk.Application):
                 )
             )
             return
+        if capture:
+            self._previews = self._photograph(found)
         width = self.window.get_width() if self.window is not None else 0
         columns = columns_for(width or theme.phone_size()[0])
 
@@ -227,8 +269,31 @@ class Switcher(Gtk.Application):
         grid.set_min_children_per_line(columns)
         grid.set_max_children_per_line(columns)
         for window in found:
-            grid.append(card(window, on_pick=self._on_pick, on_kill=self._on_kill))
+            grid.append(
+                card(
+                    window,
+                    on_pick=self._on_pick,
+                    on_kill=self._on_kill,
+                    preview=self._previews.get(window.address),
+                )
+            )
         self.scroller.set_child(grid)
+
+    def _photograph(self, windows: List[focus.Window]) -> Dict[str, str]:
+        """Capture the windows that can be, *before this surface is on screen*.
+
+        The ordering is the whole reason this is a separate method: dosh's own surfaces are
+        layer surfaces on top, so a grab taken after the switcher is mapped photographs the
+        switcher.  ``do_activate`` fills first and shows after, and nothing else may fill
+        with ``capture`` set while the window is up.
+        """
+        if not previews.enabled():
+            return {}
+        return previews.capture(
+            windows,
+            active_workspace=focus.active_workspace(),
+            size=PREVIEW_SIZE,
+        )
 
     # -- actions ---------------------------------------------------------
 
@@ -240,20 +305,33 @@ class Switcher(Gtk.Application):
         self.hide()
 
     def _on_kill(self, window: focus.Window) -> None:
-        """Close it, and stay open: the next one you wanted is probably on this list."""
+        """Close it, and stay open: the next one you wanted is probably on this list.
+
+        The refresh does *not* re-capture: the switcher is on screen, so a photograph taken
+        now would be a photograph of the switcher.  The previews already in hand are still
+        the windows' own.
+        """
         focus.dispatch("killwindow", "address:{0}".format(window.address))
-        self._fill()
+        self._fill(capture=False)
 
     def _on_close(self) -> None:
         self.hide()
         util.spawn_dosh("home")
 
     def hide(self) -> None:
-        """Hide, not destroy: reopening is instant and the grid keeps its shape."""
+        """Hide, not destroy: reopening is instant and the grid keeps its shape.
+
+        The previews go, though: they are photographs of the owner's screen, and a
+        screenshot left in ``~/.local/state`` is not a cache, it is a leak.  The next open
+        captures a fresh set anyway, because a stale preview is a picture of what the window
+        was showing five minutes ago.
+        """
         if self._appear is not None:
             self._appear.settle()
         if self.window is not None:
             self.window.set_visible(False)
+        self._previews = {}
+        previews.clear()
 
 
 def main(argv: Optional[List[str]] = None) -> int:

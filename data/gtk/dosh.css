@@ -802,6 +802,15 @@
   background: @dosh_aubergine_soft;
 }
 
+/* A card's picture: already the shape of the hole it goes in (the capture is cropped to
+ * this aspect), so GTK has nothing to scale or clip.  It keeps a hairline because a
+ * window's edge against a card of nearly the same colour needs one to read as a window. */
+.switch-card-preview {
+  border-radius: 12px;
+  border: 1px solid @dosh_plum;
+  background-color: @dosh_aubergine_deep;
+}
+
 .switch-card-title {
   font-size: 14px;
   font-weight: 600;
