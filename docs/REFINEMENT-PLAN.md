@@ -446,6 +446,40 @@ Deliberately *not* here:
 * **A gesture-animation.**  The back swipe does not yet preview anything in real time
   (grab the previous window alongside the finger); the gesture decides on release.
 
+## Window previews, and the switcher
+
+The switcher's cards now carry pictures, and the first finding shaped the whole design:
+**a client cannot photograph another window.**  The wlroots screencopy protocol copies an
+output, or a region of one, and has no per-toplevel request; `grim`'s own documentation
+answers "grab this window" by handing the compositor's rectangle to `grim -g`, and dosh does
+exactly that.  So a preview is a photograph of the *screen* at the window's address: correct
+for a window you can see, and wrong for one you cannot -- which is why a window on another
+workspace is never photographed and keeps its title card.
+
+What landed:
+
+* **`dosh/focus.py`** -- `Window` gained `at` and `size`.  They are *layout* coordinates,
+  which is what `grim -g` wants, so no scale arithmetic exists anywhere in the path.
+* **`dosh/previews.py`** -- the geometry, the four checks that decide whether a window can
+  be photographed at all, the command line, and a clear/prepare pair.  Stdlib only, with the
+  tool as a `run=` seam, so all of it is tested with no compositor and no screen.
+* **`dosh/switcher.py`** -- a picture on each card, captured *before* the surface is mapped
+  (or the grab photographs the switcher), with `capture=False` on the refresh that follows
+  closing a window, and the files deleted the moment it closes.
+* **`grim`** joins the needs table in the README; `DOSH_PREVIEWS=0` turns the photographing
+  off entirely, and `DOSH_PREVIEW_COMMAND` is the door for a tool dosh does not know.
+
+Still open on this one:
+
+* **A hidden window cannot be pictured**, by construction, until a compositor offers
+  per-toplevel capture to clients -- `ext-image-copy-capture` is the protocol that would do
+  it, and Hyprland does not implement it yet.  The fallback is the title card, on purpose.
+* **The capture blocks the switcher's arrival.**  Six grabs are six processes, and they
+  happen before the surface is mapped, so the switcher appears after them.  Capturing on a
+  worker and applying previews as they land is the refinement, and it needs the switcher to
+  be invisible to the camera while it waits -- a small protocol of its own.
+* **No live drag preview** for the back gesture (see the gestures section above).
+
 ## And the one thing that has not changed
 
 **None of this has been watched.**  There is no compositor on the machine this was written
